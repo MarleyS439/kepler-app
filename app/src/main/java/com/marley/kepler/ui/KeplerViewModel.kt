@@ -255,7 +255,7 @@ class KeplerViewModel(app: Application) : AndroidViewModel(app) {
             val deviceId = settings.ensureDeviceId()
             val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
             val fmtPin = if (pin.length == 6) "${pin.substring(0, 3)}-${pin.substring(3)}" else pin
-            _pairingStatus.value = "Confirme no computador o PIN $fmtPin…"
+            _pairingStatus.value = "Confirme no computador: abra a janela do Kepler Desktop e clique em Autorizar para o PIN $fmtPin."
             socket.pairWithDesktop(
                 pairUrl = pairUrl,
                 deviceId = deviceId,
