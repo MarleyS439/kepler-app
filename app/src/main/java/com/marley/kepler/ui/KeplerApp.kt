@@ -103,6 +103,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -692,12 +693,23 @@ private fun ModernChatScreen(
                             )
                         }
                     }
+                    if (pendingAsk.level >= 2) {
+                        Text(
+                            "Ação de nível 2: aprovação permitida apenas localmente no PC.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(onClick = { onAnswer(pendingAsk.id, false) }, modifier = Modifier.weight(1f)) {
                             Text("Negar")
                         }
-                        Button(onClick = { onAnswer(pendingAsk.id, true) }, modifier = Modifier.weight(1f)) {
-                            Text("Autorizar")
+                        Button(
+                            onClick = { onAnswer(pendingAsk.id, true) },
+                            enabled = pendingAsk.level < 2,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(if (pendingAsk.level >= 2) "Apenas no PC" else "Autorizar")
                         }
                     }
                 }
@@ -1157,6 +1169,7 @@ private fun PairingSheet(
                 value = token,
                 onValueChange = { token = it },
                 label = { Text("Token do aparelho (automático via QR/PIN)") },
+                visualTransformation = PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),

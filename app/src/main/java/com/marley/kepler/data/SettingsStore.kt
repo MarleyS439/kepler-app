@@ -31,14 +31,25 @@ class SettingsStore(private val context: Context) {
     }
 
     val configFlow: Flow<PairingConfig> = context.dataStore.data.map { prefs ->
+        val rawStored = prefs[Keys.TOKEN].orEmpty()
         PairingConfig(
             serverUrl = prefs[Keys.SERVER_URL] ?: "ws://100.64.0.1:8765/ws",
-            token = prefs[Keys.TOKEN].orEmpty(),
+            token = TokenVault.decrypt(rawStored),
             autoConnect = prefs[Keys.AUTO_CONNECT] ?: false,
             ttsEnabled = prefs[Keys.TTS_ENABLED] ?: true,
             hostName = prefs[Keys.HOST_NAME].orEmpty(),
             deviceId = prefs[Keys.DEVICE_ID].orEmpty(),
         )
+    }
+
+    suspend fun migrateLegacyTokenIfNeeded() {
+        context.dataStore.edit { prefs ->
+            val cur = prefs[Keys.TOKEN].orEmpty()
+            if (cur.isNotBlank() && !TokenVault.isEncrypted(cur)) {
+                val enc = TokenVault.encrypt(cur)
+                if (enc.isNotBlank()) prefs[Keys.TOKEN] = enc
+            }
+        }
     }
 
     suspend fun ensureDeviceId(): String {
@@ -55,9 +66,11 @@ class SettingsStore(private val context: Context) {
     }
 
     suspend fun save(serverUrl: String, token: String, autoConnect: Boolean, hostName: String = "") {
+        val cleanToken = token.trim()
+        val encrypted = if (cleanToken.isBlank()) "" else TokenVault.encrypt(cleanToken)
         context.dataStore.edit { prefs ->
             prefs[Keys.SERVER_URL] = serverUrl.trim()
-            prefs[Keys.TOKEN] = token.trim()
+            prefs[Keys.TOKEN] = encrypted
             prefs[Keys.AUTO_CONNECT] = autoConnect
             if (hostName.isNotBlank()) {
                 prefs[Keys.HOST_NAME] = hostName.trim()

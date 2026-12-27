@@ -237,7 +237,67 @@ private fun parseConversationList(raw: kotlinx.serialization.json.JsonElement?):
     }
 }
 
+const val MAX_INCOMING_CHARS = 512_000
+
+private fun isPrivateOrTailscaleHost(hostRaw: String): Boolean {
+    val host = hostRaw.trim().trimStart('[').trimEnd(']').lowercase()
+    if (host.isEmpty()) return false
+    if (host == "localhost" || host == "::1" || host.endsWith(".local") || host.endsWith(".ts.net")) {
+        return true
+    }
+    if (host.startsWith("fd7a:115c:a1e0:")) {
+        return true
+    }
+    val ipv4Parts = host.split(".")
+    if (ipv4Parts.size == 4 && ipv4Parts.all { it.toIntOrNull() in 0..255 }) {
+        val a = ipv4Parts[0].toInt()
+        val b = ipv4Parts[1].toInt()
+        return when {
+            a == 127 -> true
+            a == 10 -> true
+            a == 172 && b in 16..31 -> true
+            a == 192 && b == 168 -> true
+            a == 100 && b in 64..127 -> true
+            else -> false
+        }
+    }
+    return false
+}
+
+fun isAllowedWsUrl(rawUrl: String): Boolean {
+    val clean = rawUrl.trim()
+    val uri = runCatching { java.net.URI(clean) }.getOrNull() ?: return false
+    val scheme = uri.scheme?.lowercase().orEmpty()
+    if (scheme != "ws" && scheme != "wss") return false
+    if (uri.rawUserInfo != null) return false
+    val host = uri.host?.trim().orEmpty()
+    if (host.isEmpty()) return false
+    if (uri.port != -1 && uri.port !in 1..65535) return false
+    return if (scheme == "wss") true else isPrivateOrTailscaleHost(host)
+}
+
+fun sameWsOrigin(urlA: String, urlB: String): Boolean {
+    val a = runCatching { java.net.URI(urlA.trim()) }.getOrNull() ?: return false
+    val b = runCatching { java.net.URI(urlB.trim()) }.getOrNull() ?: return false
+    val portA = if (a.port != -1) a.port else if (a.scheme.equals("wss", true)) 443 else 80
+    val portB = if (b.port != -1) b.port else if (b.scheme.equals("wss", true)) 443 else 80
+    return a.scheme.equals(b.scheme, ignoreCase = true) &&
+        a.host.equals(b.host, ignoreCase = true) &&
+        portA == portB
+}
+
+fun isSafeExternalUrl(rawUrl: String): Boolean {
+    val clean = rawUrl.trim()
+    if (clean.isEmpty() || clean.any { it.isISOControl() || it.isWhitespace() }) return false
+    val uri = runCatching { java.net.URI(clean) }.getOrNull() ?: return false
+    val scheme = uri.scheme?.lowercase().orEmpty()
+    if (scheme != "https" && scheme != "http") return false
+    if (uri.rawUserInfo != null) return false
+    return !uri.host.isNullOrBlank()
+}
+
 fun parseIncomingEvent(raw: String): IncomingEvent {
+    if (raw.length > MAX_INCOMING_CHARS) return IncomingEvent.Unknown
     val obj = runCatching { keplerJson.decodeFromString<JsonObject>(raw) }.getOrNull() ?: return IncomingEvent.Unknown
     val kind = obj["type"]?.jsonPrimitive?.contentOrNull.orEmpty()
     return when (kind) {
@@ -342,10 +402,12 @@ fun parsePairingQr(raw: String): PairingQrData? {
             }
         }.toMap()
         val wsUrl = params["url"]?.trim().orEmpty()
-        if (!wsUrl.startsWith("ws://") && !wsUrl.startsWith("wss://")) return null
+        if (!isAllowedWsUrl(wsUrl)) return null
+        val pairUrl = params["pair_url"]?.trim().orEmpty()
+        if (pairUrl.isNotBlank() && (!isAllowedWsUrl(pairUrl) || !sameWsOrigin(wsUrl, pairUrl))) return null
         return PairingQrData(
             wsUrl = wsUrl,
-            pairUrl = params["pair_url"]?.trim().orEmpty(),
+            pairUrl = pairUrl,
             token = params["token"]?.trim().orEmpty(),
             pairId = params["pair_id"]?.trim().orEmpty(),
             salt = params["salt"]?.trim().orEmpty(),
@@ -357,10 +419,12 @@ fun parsePairingQr(raw: String): PairingQrData? {
     if (clean.startsWith("{")) {
         val obj = runCatching { keplerJson.decodeFromString<JsonObject>(clean) }.getOrNull() ?: return null
         val wsUrl = obj["url"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-        if (!wsUrl.startsWith("ws://") && !wsUrl.startsWith("wss://")) return null
+        if (!isAllowedWsUrl(wsUrl)) return null
+        val pairUrl = obj["pair_url"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        if (pairUrl.isNotBlank() && (!isAllowedWsUrl(pairUrl) || !sameWsOrigin(wsUrl, pairUrl))) return null
         return PairingQrData(
             wsUrl = wsUrl,
-            pairUrl = obj["pair_url"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+            pairUrl = pairUrl,
             token = obj["token"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
             pairId = obj["pair_id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
             pin = obj["pin"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
@@ -369,7 +433,7 @@ fun parsePairingQr(raw: String): PairingQrData? {
         )
     }
     if (clean.startsWith("ws://") || clean.startsWith("wss://")) {
-        return PairingQrData(wsUrl = clean)
+        return if (isAllowedWsUrl(clean)) PairingQrData(wsUrl = clean) else null
     }
     return null
 }

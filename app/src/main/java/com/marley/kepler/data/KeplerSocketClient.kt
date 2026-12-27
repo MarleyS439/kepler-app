@@ -27,7 +27,10 @@ class KeplerSocketClient {
     private val http = OkHttpClient.Builder()
         .pingInterval(15, TimeUnit.SECONDS)
         .connectTimeout(8, TimeUnit.SECONDS)
+        .writeTimeout(10, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
+        .followRedirects(false)
+        .followSslRedirects(false)
         .retryOnConnectionFailure(true)
         .build()
 
@@ -52,9 +55,9 @@ class KeplerSocketClient {
 
     fun connect(serverUrl: String, token: String) {
         val url = serverUrl.trim()
-        if (!url.startsWith("ws://") && !url.startsWith("wss://")) {
+        if (!isAllowedWsUrl(url)) {
             _connectionState.value = ConnectionState.ERROR
-            _errorMessage.value = "Use um endereço ws:// ou wss:// válido."
+            _errorMessage.value = "Use wss:// para hosts externos ou ws:// apenas na rede local / Tailscale."
             return
         }
         reconnectJob?.cancel()
@@ -100,6 +103,7 @@ class KeplerSocketClient {
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
                     if (webSocket !== socket) return
+                    if (text.length > MAX_INCOMING_CHARS) return
                     _events.tryEmit(parseIncomingEvent(text))
                 }
 
@@ -156,10 +160,11 @@ class KeplerSocketClient {
     ) {
         pairSocket?.close(1000, "Novo pareamento")
         val target = pairUrl.trim()
-        if (!target.startsWith("ws://") && !target.startsWith("wss://")) {
-            onRejected("Endereço de pareamento inválido.")
+        if (!isAllowedWsUrl(target)) {
+            onRejected("Endereço de pareamento bloqueado: use wss:// fora da LAN/Tailscale.")
             return
         }
+        val usesTls = target.startsWith("wss://", ignoreCase = true)
         val req = Request.Builder().url(target).build()
         var settled = false
         var derivedKey: ByteArray? = null
@@ -168,9 +173,16 @@ class KeplerSocketClient {
 
         fun sendProofRequest(ws: WebSocket, srvPairId: String, salt: String, nonce: String) {
             if (sentRequest) return
-            sentRequest = true
             val effectivePairId = pairId.ifBlank { srvPairId }
-            val proof = if (salt.isNotBlank() && nonce.isNotBlank()) {
+            val hasChallenge = salt.isNotBlank() && nonce.isNotBlank()
+            if (!hasChallenge && !usesTls) {
+                settled = true
+                ws.close(1000, "Sem desafio criptográfico")
+                onRejected("Servidor não enviou desafio criptográfico (salt/nonce) em conexão ws://.")
+                return
+            }
+            sentRequest = true
+            val proof = if (hasChallenge) {
                 val key = PairingCrypto.derivePairingKey(pin, salt, effectivePairId)
                 derivedKey = key
                 sessionNonce = nonce
@@ -185,7 +197,7 @@ class KeplerSocketClient {
                     device_id = deviceId,
                     device_name = deviceName,
                     pair_id = effectivePairId,
-                    pin = if (proof == null) pin.trim().replace("-", "") else null,
+                    pin = if (proof == null && usesTls) pin.trim().replace("-", "") else null,
                     code = code.ifBlank { null },
                     proof = proof,
                 ),
@@ -216,8 +228,10 @@ class KeplerSocketClient {
                         val plainTok = obj["token"]?.jsonPrimitive?.contentOrNull.orEmpty()
                         val finalToken = if (encTok.isNotBlank() && mac.isNotBlank() && derivedKey != null) {
                             PairingCrypto.decryptToken(derivedKey!!, nonce, encTok, mac).orEmpty()
-                        } else {
+                        } else if (usesTls) {
                             plainTok
+                        } else {
+                            ""
                         }
                         val host = obj["host_name"]?.jsonPrimitive?.contentOrNull.orEmpty()
                         webSocket.close(1000, "Pareado")

@@ -76,6 +76,7 @@ class KeplerViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             settings.ensureDeviceId()
+            settings.migrateLegacyTokenIfNeeded()
             val cfg = settings.configFlow.first()
             _pairing.value = cfg
             if (cfg.autoConnect && cfg.serverUrl.isNotBlank() && cfg.token.isNotBlank()) {
@@ -376,6 +377,10 @@ class KeplerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun answerConfirm(id: Int, allow: Boolean) {
         val current = _pendingAsk.value
+        val blockedLevel2 = allow && current != null && current.id == id && current.level >= 2
+        if (blockedLevel2) {
+            return
+        }
         val nonce = if (current != null && current.id == id) current.nonce.ifBlank { null } else null
         socket.send(OutgoingMessage(type = "answer", id = id, allow = allow, nonce = nonce))
         _pendingAsk.value = null

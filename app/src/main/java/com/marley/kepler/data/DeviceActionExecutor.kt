@@ -24,8 +24,8 @@ class DeviceActionExecutor(private val context: Context) {
 
     private fun openUrl(rawUrl: String): Pair<Boolean, String> {
         val clean = rawUrl.trim()
-        if (!clean.startsWith("https://") && !clean.startsWith("http://")) {
-            return false to "URL inválida bloqueada: $clean"
+        if (!isSafeExternalUrl(clean)) {
+            return false to "URL inválida bloqueada."
         }
         return runCatching {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(clean)).apply {
@@ -40,7 +40,7 @@ class DeviceActionExecutor(private val context: Context) {
         val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             ?: return false to "Área de transferência indisponível"
         cb.setPrimaryClip(ClipData.newPlainText("Kepler", text))
-        return true to "Texto copiado para o celular (${text.take(40)})"
+        return true to "Texto copiado para o celular (${text.length} caracteres)"
     }
 
     private fun showNotification(title: String, body: String): Pair<Boolean, String> {
