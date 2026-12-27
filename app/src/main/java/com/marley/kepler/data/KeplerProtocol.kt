@@ -1,0 +1,280 @@
+package com.marley.kepler.data
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+val keplerJson = Json {
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+}
+
+@Serializable
+data class OutgoingMessage(
+    val type: String,
+    val text: String? = null,
+    val quiet: Boolean? = null,
+    val id: Int? = null,
+    val allow: Boolean? = null,
+    val provider: String? = null,
+    val model: String? = null,
+    val retry: Boolean? = null,
+    val action: String? = null,
+    val ok: Boolean? = null,
+    val detail: String? = null,
+    val query: String? = null,
+    val pair_id: String? = null,
+    val pin: String? = null,
+    val code: String? = null,
+    val device_id: String? = null,
+    val device_name: String? = null,
+)
+
+@Serializable
+data class OutgoingConversationAction(
+    val type: String,
+    val id: String,
+)
+
+enum class ConnectionState {
+    DISCONNECTED,
+    CONNECTING,
+    CONNECTED,
+    ERROR,
+}
+
+sealed interface ChatItem {
+    val id: String
+
+    data class UserMessage(override val id: String, val text: String) : ChatItem
+    data class AssistantMessage(override val id: String, val text: String, val streaming: Boolean = false) : ChatItem
+    data class ToolStep(override val id: String, val name: String, val detail: String, val ok: Boolean) : ChatItem
+    data class NoticeCard(override val id: String, val text: String, val style: String) : ChatItem
+}
+
+data class PendingAsk(
+    val id: Int,
+    val label: String,
+    val detail: String,
+)
+
+data class DesktopState(
+    val assistantName: String = "Kepler",
+    val brainLabel: String = "Desconectado",
+    val brainName: String = "local",
+    val mode: String = "texto",
+    val offline: Boolean = false,
+    val busy: Boolean = false,
+    val statusLabel: String = "",
+)
+
+data class BrainProviderInfo(
+    val name: String,
+    val label: String,
+    val company: String,
+    val model: String,
+    val models: List<String>,
+    val configured: Boolean,
+    val paused: Boolean,
+)
+
+data class ConversationSummary(
+    val id: String,
+    val title: String,
+    val updated: String,
+    val questions: Int,
+    val current: Boolean,
+)
+
+data class RemoteDeviceLog(
+    val id: String,
+    val direction: String,
+    val summary: String,
+)
+
+data class PairingQrData(
+    val wsUrl: String,
+    val pairUrl: String = "",
+    val token: String = "",
+    val pairId: String = "",
+    val pin: String = "",
+    val code: String = "",
+    val hostName: String = "",
+) {
+    val usesKdeStylePair: Boolean get() = pairUrl.isNotBlank() && pin.isNotBlank()
+}
+
+sealed interface IncomingEvent {
+    data class State(val brain: String, val brainName: String, val mode: String, val offline: Boolean) : IncomingEvent
+    data class Busy(val value: Boolean) : IncomingEvent
+    data class Status(val activity: String, val label: String) : IncomingEvent
+    data class User(val text: String) : IncomingEvent
+    data class ReplyStart(val note: String) : IncomingEvent
+    data class TextDelta(val delta: String) : IncomingEvent
+    data class Tool(val title: String, val detail: String, val ok: Boolean) : IncomingEvent
+    data class Notice(val text: String, val style: String, val quiet: Boolean) : IncomingEvent
+    data class Ask(val id: Int, val label: String, val detail: String) : IncomingEvent
+    data object AskEnd : IncomingEvent
+    data class DeviceAction(val action: String, val value: String, val title: String) : IncomingEvent
+    data class RemoteDetails(
+        val activeBrain: String,
+        val localModel: String,
+        val localModels: List<String>,
+        val brains: List<BrainProviderInfo>,
+        val conversations: List<ConversationSummary>,
+    ) : IncomingEvent
+    data class ConversationsList(val items: List<ConversationSummary>) : IncomingEvent
+    data object Clear : IncomingEvent
+    data object Unknown : IncomingEvent
+}
+
+private fun parseConversationList(raw: kotlinx.serialization.json.JsonElement?): List<ConversationSummary> {
+    val arr = runCatching { raw?.jsonArray }.getOrNull() ?: return emptyList()
+    return arr.mapNotNull { el ->
+        val o = runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null
+        val id = o["id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        if (id.isBlank()) return@mapNotNull null
+        ConversationSummary(
+            id = id,
+            title = o["title"]?.jsonPrimitive?.contentOrNull ?: "Conversa",
+            updated = o["updated"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            questions = o["questions"]?.jsonPrimitive?.intOrNull ?: 0,
+            current = o["current"]?.jsonPrimitive?.booleanOrNull ?: false,
+        )
+    }
+}
+
+fun parseIncomingEvent(raw: String): IncomingEvent {
+    val obj = runCatching { keplerJson.decodeFromString<JsonObject>(raw) }.getOrNull() ?: return IncomingEvent.Unknown
+    val kind = obj["type"]?.jsonPrimitive?.contentOrNull.orEmpty()
+    return when (kind) {
+        "state" -> IncomingEvent.State(
+            brain = obj["brain"]?.jsonPrimitive?.contentOrNull ?: obj["model"]?.jsonPrimitive?.contentOrNull ?: "",
+            brainName = obj["brain_name"]?.jsonPrimitive?.contentOrNull ?: "local",
+            mode = obj["mode"]?.jsonPrimitive?.contentOrNull ?: "texto",
+            offline = obj["offline"]?.jsonPrimitive?.booleanOrNull ?: false,
+        )
+        "busy" -> IncomingEvent.Busy(obj["value"]?.jsonPrimitive?.booleanOrNull ?: false)
+        "status" -> IncomingEvent.Status(
+            activity = obj["activity"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            label = obj["label"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+        )
+        "user" -> IncomingEvent.User(obj["text"]?.jsonPrimitive?.contentOrNull.orEmpty())
+        "reply" -> IncomingEvent.ReplyStart(obj["note"]?.jsonPrimitive?.contentOrNull.orEmpty())
+        "text" -> IncomingEvent.TextDelta(obj["delta"]?.jsonPrimitive?.contentOrNull.orEmpty())
+        "tool" -> IncomingEvent.Tool(
+            title = obj["title"]?.jsonPrimitive?.contentOrNull ?: obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            detail = obj["detail"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            ok = obj["ok"]?.jsonPrimitive?.booleanOrNull ?: true,
+        )
+        "notice" -> IncomingEvent.Notice(
+            text = obj["text"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            style = obj["style"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            quiet = obj["quiet"]?.jsonPrimitive?.booleanOrNull ?: false,
+        )
+        "ask" -> IncomingEvent.Ask(
+            id = obj["id"]?.jsonPrimitive?.intOrNull ?: 0,
+            label = obj["label"]?.jsonPrimitive?.contentOrNull ?: "Autorização",
+            detail = obj["detail"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+        )
+        "ask_end" -> IncomingEvent.AskEnd
+        "device_action" -> IncomingEvent.DeviceAction(
+            action = obj["action"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            value = obj["value"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            title = obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+        )
+        "remote_details" -> {
+            val localModels = runCatching { obj["local_models"]?.jsonArray }
+                .getOrNull()
+                ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                .orEmpty()
+            val brains = runCatching { obj["brains"]?.jsonArray }
+                .getOrNull()
+                ?.mapNotNull { el ->
+                    val b = runCatching { el.jsonObject }.getOrNull() ?: return@mapNotNull null
+                    val bName = b["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    if (bName.isBlank()) return@mapNotNull null
+                    val bModels = runCatching { b["models"]?.jsonArray }
+                        .getOrNull()
+                        ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                        .orEmpty()
+                    BrainProviderInfo(
+                        name = bName,
+                        label = b["label"]?.jsonPrimitive?.contentOrNull ?: bName,
+                        company = b["company"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        model = b["model"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                        models = bModels,
+                        configured = b["configured"]?.jsonPrimitive?.booleanOrNull ?: false,
+                        paused = b["paused"]?.jsonPrimitive?.booleanOrNull ?: false,
+                    )
+                }.orEmpty()
+            IncomingEvent.RemoteDetails(
+                activeBrain = obj["brain"]?.jsonPrimitive?.contentOrNull ?: "local",
+                localModel = obj["local_model"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                localModels = localModels,
+                brains = brains,
+                conversations = parseConversationList(obj["conversations"]),
+            )
+        }
+        "conversations_list" -> IncomingEvent.ConversationsList(parseConversationList(obj["items"]))
+        "clear" -> IncomingEvent.Clear
+        else -> IncomingEvent.Unknown
+    }
+}
+
+fun parsePairingQr(raw: String): PairingQrData? {
+    val clean = raw.trim()
+    if (clean.isEmpty()) return null
+    if (clean.startsWith("kepler://pair", ignoreCase = true)) {
+        val uri = runCatching { java.net.URI(clean) }.getOrNull() ?: return null
+        val params = uri.rawQuery.orEmpty().split("&").mapNotNull { part ->
+            val idx = part.indexOf('=')
+            if (idx <= 0) null
+            else {
+                val k = java.net.URLDecoder.decode(part.substring(0, idx), "UTF-8")
+                val v = java.net.URLDecoder.decode(part.substring(idx + 1), "UTF-8")
+                k to v
+            }
+        }.toMap()
+        val wsUrl = params["url"]?.trim().orEmpty()
+        if (!wsUrl.startsWith("ws://") && !wsUrl.startsWith("wss://")) return null
+        return PairingQrData(
+            wsUrl = wsUrl,
+            pairUrl = params["pair_url"]?.trim().orEmpty(),
+            token = params["token"]?.trim().orEmpty(),
+            pairId = params["pair_id"]?.trim().orEmpty(),
+            pin = params["pin"]?.trim().orEmpty(),
+            code = params["code"]?.trim().orEmpty(),
+            hostName = params["host"]?.trim().orEmpty(),
+        )
+    }
+    if (clean.startsWith("{")) {
+        val obj = runCatching { keplerJson.decodeFromString<JsonObject>(clean) }.getOrNull() ?: return null
+        val wsUrl = obj["url"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        if (!wsUrl.startsWith("ws://") && !wsUrl.startsWith("wss://")) return null
+        return PairingQrData(
+            wsUrl = wsUrl,
+            pairUrl = obj["pair_url"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+            token = obj["token"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+            pairId = obj["pair_id"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+            pin = obj["pin"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+            code = obj["code"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+            hostName = obj["host"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty(),
+        )
+    }
+    if (clean.startsWith("ws://") || clean.startsWith("wss://")) {
+        return PairingQrData(wsUrl = clean)
+    }
+    return null
+}
+
+fun parsePairingPayload(raw: String): Pair<String, String>? {
+    val parsed = parsePairingQr(raw) ?: return null
+    return parsed.wsUrl to parsed.token
+}

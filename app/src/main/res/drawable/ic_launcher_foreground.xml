@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <group
+        android:pivotX="24"
+        android:pivotY="24"
+        android:scaleX="0.72"
+        android:scaleY="0.72">
+        <!-- Estrelas sutis de fundo -->
+        <path android:fillColor="#F2FFFFFF" android:pathData="M14.5,11.2m-0.8,0a0.8,0.8 0,1 1,1.6 0a0.8,0.8 0,1 1,-1.6 0" />
+        <path android:fillColor="#E6A9E4FF" android:pathData="M20.3,7.6m-0.55,0a0.55,0.55 0,1 1,1.1 0a0.55,0.55 0,1 1,-1.1 0" />
+        <path android:fillColor="#E6FFC9F3" android:pathData="M9.2,17.4m-0.55,0a0.55,0.55 0,1 1,1.1 0a0.55,0.55 0,1 1,-1.1 0" />
+        <path android:fillColor="#E6FFFFFF" android:pathData="M31.8,39.2m-0.8,0a0.8,0.8 0,1 1,1.6 0a0.8,0.8 0,1 1,-1.6 0" />
+        <path android:fillColor="#E6FFC9F3" android:pathData="M37.6,34.6m-0.6,0a0.6,0.6 0,1 1,1.2 0a0.6,0.6 0,1 1,-1.2 0" />
+        <path android:fillColor="#D9A9E4FF" android:pathData="M25.5,41.3m-0.5,0a0.5,0.5 0,1 1,1.0 0a0.5,0.5 0,1 1,-1.0 0" />
+
+        <!-- Anel orbital branco-lavanda (mesma geometria de kepler.svg) -->
+        <path
+            android:fillColor="#00000000"
+            android:pathData="M39.81,11.51A20.4,11.6 -32 1,1 29.50,9.64"
+            android:strokeLineCap="round"
+            android:strokeWidth="2.8">
+            <aapt:attr name="android:strokeColor">
+                <gradient
+                    android:endX="24"
+                    android:endY="10"
+                    android:startX="24"
+                    android:startY="38"
+                    android:type="linear">
+                    <item android:color="#FFE2DCF5" android:offset="0.0" />
+                    <item android:color="#FFFFFFFF" android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Estrela dourada de 4 pontas -->
+        <path android:pathData="M21.20,16.40Q23.11,23.69 30.40,25.60Q23.11,27.51 21.20,34.80Q19.29,27.51 12.00,25.60Q19.29,23.69 21.20,16.40Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endX="24"
+                    android:endY="16.6"
+                    android:startX="24"
+                    android:startY="34.6"
+                    android:type="linear">
+                    <item android:color="#FFFBA62B" android:offset="0.0" />
+                    <item android:color="#FFFFE597" android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+
+        <!-- Sombra e lua satélite azul ciano -->
+        <path
+            android:fillAlpha="0.3"
+            android:fillColor="#FF0C0526"
+            android:pathData="M35.41,10.52m-4.9,0a4.9,4.9 0,1 1,9.8 0a4.9,4.9 0,1 1,-9.8 0" />
+        <path android:pathData="M35.41,9.62m-4.9,0a4.9,4.9 0,1 1,9.8 0a4.9,4.9 0,1 1,-9.8 0">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:endX="24"
+                    android:endY="4.6"
+                    android:startX="24"
+                    android:startY="14.6"
+                    android:type="linear">
+                    <item android:color="#FF2FA8EE" android:offset="0.0" />
+                    <item android:color="#FF8FE3FF" android:offset="1.0" />
+                </gradient>
+            </aapt:attr>
+        </path>
+    </group>
+</vector>
