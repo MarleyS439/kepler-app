@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.sp
 private sealed interface MdBlock {
     data class Paragraph(val lines: List<String>) : MdBlock
     data class Code(val lang: String, val code: String) : MdBlock
+    data object Divider : MdBlock
+    data class Table(val rows: List<List<String>>) : MdBlock
 }
 
 @Composable
@@ -94,6 +96,35 @@ fun MarkdownText(
                             }
                         }
                     }
+                    is MdBlock.Divider -> androidx.compose.material3.HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    )
+                    is MdBlock.Table -> {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                block.rows.forEachIndexed { rIdx, cols ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        cols.forEach { cell ->
+                                            Text(
+                                                text = renderInline(cell.trim(), linkColor, codeBg),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = if (rIdx == 0) FontWeight.SemiBold else FontWeight.Normal,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     is MdBlock.Paragraph -> {
                         block.lines.forEach { line ->
                             val trimmed = line.trimStart()
@@ -142,11 +173,23 @@ fun MarkdownText(
     }
 }
 
+private fun isTableSeparatorLine(line: String): Boolean {
+    val t = line.trim()
+    return t.contains('|') && t.replace("|", "").replace("-", "").replace(":", "").isBlank()
+}
+
+private fun parseTableRow(line: String): List<String> {
+    return line.trim().trim('|').split('|').map { it.trim() }
+}
+
 private fun splitMarkdownBlocks(raw: String): List<MdBlock> {
     val lines = raw.lines()
     val out = mutableListOf<MdBlock>()
     val para = mutableListOf<String>()
+    val tableRows = mutableListOf<List<String>>()
     var inCode = false
+    var fenceChar = '`'
+    var fenceLen = 3
     var codeLang = ""
     val codeLines = mutableListOf<String>()
 
@@ -157,32 +200,62 @@ private fun splitMarkdownBlocks(raw: String): List<MdBlock> {
         }
     }
 
+    fun flushTable() {
+        if (tableRows.isNotEmpty()) {
+            out += MdBlock.Table(tableRows.toList())
+            tableRows.clear()
+        }
+    }
+
     for (line in lines) {
         val t = line.trimStart()
-        if (t.startsWith("```")) {
-            if (!inCode) {
-                flushPara()
-                inCode = true
-                codeLang = t.removePrefix("```").trim()
-                codeLines.clear()
-            } else {
-                inCode = false
-                out += MdBlock.Code(codeLang, codeLines.joinToString("\n"))
-                codeLines.clear()
-                codeLang = ""
+        val fenceMatch = Regex("^(`{3,}|~{3,})(.*)$").find(t)
+        if (inCode) {
+            if (fenceMatch != null) {
+                val marker = fenceMatch.groupValues[1]
+                val rest = fenceMatch.groupValues[2].trim()
+                if (marker[0] == fenceChar && marker.length >= fenceLen && rest.isEmpty()) {
+                    inCode = false
+                    out += MdBlock.Code(codeLang, codeLines.joinToString("\n"))
+                    codeLines.clear()
+                    codeLang = ""
+                    continue
+                }
             }
-        } else if (inCode) {
             codeLines += line
+            continue
+        }
+        if (fenceMatch != null) {
+            flushPara()
+            flushTable()
+            val marker = fenceMatch.groupValues[1]
+            inCode = true
+            fenceChar = marker[0]
+            fenceLen = marker.length
+            codeLang = fenceMatch.groupValues[2].trim()
+            codeLines.clear()
+        } else if (t.matches(Regex("^(-{3,}|\\*{3,}|_{3,})\\s*$"))) {
+            flushPara()
+            flushTable()
+            out += MdBlock.Divider
+        } else if (t.contains('|') && (t.startsWith('|') || tableRows.isNotEmpty())) {
+            flushPara()
+            if (!isTableSeparatorLine(t)) {
+                tableRows += parseTableRow(t)
+            }
         } else if (line.isBlank()) {
             flushPara()
+            flushTable()
         } else {
+            flushTable()
             para += line
         }
     }
-    if (inCode && codeLines.isNotEmpty()) {
+    if (inCode) {
         out += MdBlock.Code(codeLang, codeLines.joinToString("\n"))
     }
     flushPara()
+    flushTable()
     return out
 }
 
