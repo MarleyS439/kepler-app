@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -181,9 +182,9 @@ fun KeplerApp(vm: KeplerViewModel = viewModel()) {
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                     ) {
                         Image(
-                            painter = painterResource(R.drawable.ic_kepler_brand),
+                            painter = painterResource(R.drawable.kepler_icon_new),
                             contentDescription = "Kepler",
-                            modifier = Modifier.size(28.dp),
+                            modifier = Modifier.size(30.dp),
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Kepler", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -259,37 +260,44 @@ fun KeplerApp(vm: KeplerViewModel = viewModel()) {
                             }
                         }
                         items(conversations, key = { it.id }) { c ->
-                            NavigationDrawerItem(
-                                label = {
-                                    Text(
-                                        c.title,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        fontWeight = if (c.current) FontWeight.SemiBold else FontWeight.Normal,
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                NavigationDrawerItem(
+                                    label = {
+                                        Text(
+                                            c.title,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            fontWeight = if (c.current) FontWeight.SemiBold else FontWeight.Normal,
+                                        )
+                                    },
+                                    selected = c.current,
+                                    onClick = {
+                                        vm.openConversation(c.id)
+                                        scope.launch { drawerState.close() }
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                IconButton(
+                                    onClick = { vm.deleteConversation(c.id) },
+                                    modifier = Modifier.size(34.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.DeleteOutline,
+                                        contentDescription = "Excluir conversa",
+                                        modifier = Modifier.size(18.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
-                                },
-                                selected = c.current,
-                                onClick = {
-                                    vm.openConversation(c.id)
-                                    scope.launch { drawerState.close() }
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                            )
+                                }
+                            }
                         }
                     }
 
                     HorizontalDivider()
 
-                    NavigationDrawerItem(
-                        icon = { Icon(Icons.Default.Psychology, contentDescription = null) },
-                        label = { Text("Modelo · ${desktop.brainLabel.ifBlank { "Local" }}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        selected = false,
-                        onClick = {
-                            scope.launch { drawerState.close() }
-                            if (conn == ConnectionState.CONNECTED) vm.refreshDetails()
-                            showBrainsSheet = true
-                        },
-                    )
                     NavigationDrawerItem(
                         icon = { Icon(Icons.Default.Tune, contentDescription = null) },
                         label = { Text("Ações rápidas do PC") },
@@ -300,12 +308,12 @@ fun KeplerApp(vm: KeplerViewModel = viewModel()) {
                         },
                     )
                     NavigationDrawerItem(
-                        icon = { Icon(Icons.Default.Link, contentDescription = null) },
-                        label = { Text(if (conn == ConnectionState.CONNECTED) "Conexão (Conectado)" else "Conectar ao PC") },
+                        icon = { Icon(Icons.Default.Refresh, contentDescription = null) },
+                        label = { Text("Atualizar conexão e modelos") },
                         selected = false,
                         onClick = {
+                            vm.refreshConnection()
                             scope.launch { drawerState.close() }
-                            showPairingSheet = true
                         },
                     )
                 }
@@ -413,6 +421,7 @@ fun KeplerApp(vm: KeplerViewModel = viewModel()) {
                 localModel = localModel,
                 localModels = localModels,
                 brains = brains,
+                onRefresh = { vm.refreshConnection() },
                 onSelect = { provider, model ->
                     vm.switchBrain(provider, model)
                     showBrainsSheet = false
@@ -537,9 +546,9 @@ private fun ModernChatScreen(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Image(
-                                painter = painterResource(R.drawable.ic_kepler_brand),
+                                painter = painterResource(R.drawable.kepler_icon_new),
                                 contentDescription = "Kepler",
-                                modifier = Modifier.padding(top = 2.dp).size(22.dp),
+                                modifier = Modifier.padding(top = 2.dp).size(24.dp),
                             )
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 if (item.text.isBlank()) {
@@ -756,13 +765,13 @@ private fun EmptyChatHero(
         Surface(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-            modifier = Modifier.size(64.dp),
+            modifier = Modifier.size(72.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Image(
-                    painter = painterResource(R.drawable.ic_kepler_brand),
+                    painter = painterResource(R.drawable.kepler_icon_new),
                     contentDescription = "Kepler",
-                    modifier = Modifier.size(38.dp),
+                    modifier = Modifier.size(48.dp),
                 )
             }
         }
@@ -796,34 +805,55 @@ private fun EmptyChatHero(
             }
         }
 
-        val suggestions = listOf(
-            "Resumir aba" to "Resuma a aba atual do Konstela",
-            "Pesquisar preço" to "Compare preços e abra a melhor opção no Konstela",
-            "Status do PC" to "Como está o uso de CPU e memória no PC?",
-            "Controlar mídia" to "Pause a música no PC",
-        )
+        val allSuggestions = remember {
+            listOf(
+                "Resumir aba" to "Resuma a aba atual do Konstela",
+                "Pesquisar preço" to "Compare preços e abra a melhor opção",
+                "Status do PC" to "Como está o uso de CPU e RAM no PC?",
+                "Controlar mídia" to "Pause a música que está tocando",
+                "Próxima música" to "Passe para a próxima faixa no PC",
+                "Listar abas" to "Quais abas estão abertas no Konstela?",
+                "Área de transferência" to "O que está copiado no meu PC?",
+                "Serviços ativos" to "Verifique se o Docker e Ollama estão ativos",
+                "Buscar no YouTube" to "Toque uma playlist lo-fi no YouTube",
+                "Notícias de hoje" to "Me dê as principais manchetes de hoje",
+                "Clima agora" to "Como está a previsão do tempo hoje?",
+                "Focar navegador" to "Traga o Konstela para frente na tela",
+            )
+        }
+        var suggestionSeed by remember { mutableStateOf(0) }
+        val visibleSuggestions = remember(suggestionSeed) {
+            val start = (suggestionSeed * 4) % allSuggestions.size
+            (0 until 4).map { allSuggestions[(start + it) % allSuggestions.size] }
+        }
         Column(
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            suggestions.chunked(2).forEach { pair ->
+            visibleSuggestions.chunked(2).forEach { pair ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     pair.forEach { (title, prompt) ->
                         Surface(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).height(94.dp),
                             shape = RoundedCornerShape(18.dp),
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
                             onClick = { onPickSuggestion(prompt) },
                         ) {
                             Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.fillMaxSize().padding(14.dp),
+                                verticalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    title,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                                 Text(
                                     prompt,
                                     style = MaterialTheme.typography.bodySmall,
@@ -835,6 +865,14 @@ private fun EmptyChatHero(
                         }
                     }
                 }
+            }
+            TextButton(
+                onClick = { suggestionSeed = (suggestionSeed + 1) % 3 },
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            ) {
+                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Outras sugestões")
             }
         }
     }
@@ -1109,6 +1147,7 @@ private fun BrainPickerSheet(
     localModel: String,
     localModels: List<String>,
     brains: List<BrainProviderInfo>,
+    onRefresh: () -> Unit,
     onSelect: (provider: String, model: String) -> Unit,
 ) {
     Column(
@@ -1118,7 +1157,18 @@ private fun BrainPickerSheet(
             .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Escolher modelo", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("Escolher modelo", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            TextButton(onClick = onRefresh) {
+                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Atualizar")
+            }
+        }
         Text("Ollama Local", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         val locals = if (localModels.isNotEmpty()) localModels else listOf(localModel.ifBlank { "local" })
         locals.forEach { m ->

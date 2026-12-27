@@ -301,6 +301,25 @@ class KeplerViewModel(app: Application) : AndroidViewModel(app) {
         socket.send(OutgoingMessage(type = "get_details"))
     }
 
+    fun refreshConnection() {
+        val cfg = _pairing.value
+        if (cfg.serverUrl.isNotBlank() && cfg.token.isNotBlank()) {
+            if (connectionState.value == ConnectionState.CONNECTED) {
+                refreshDetails()
+            } else {
+                socket.connect(cfg.serverUrl, cfg.token)
+            }
+        }
+    }
+
+    fun deleteConversation(id: String) {
+        val raw = keplerJson.encodeToString(
+            OutgoingConversationAction.serializer(),
+            OutgoingConversationAction(type = "delete_conversation", id = id),
+        )
+        socket.sendRaw(raw)
+    }
+
     fun switchBrain(provider: String, model: String = "") {
         socket.send(OutgoingMessage(type = "switch_brain", provider = provider, model = model.ifBlank { null }))
     }
