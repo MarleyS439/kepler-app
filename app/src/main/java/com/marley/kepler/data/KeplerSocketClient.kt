@@ -1,11 +1,17 @@
 package com.marley.kepler.data
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -17,13 +23,23 @@ import okhttp3.WebSocketListener
 import java.util.concurrent.TimeUnit
 
 class KeplerSocketClient {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val http = OkHttpClient.Builder()
-        .pingInterval(20, TimeUnit.SECONDS)
+        .pingInterval(15, TimeUnit.SECONDS)
         .connectTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .retryOnConnectionFailure(true)
         .build()
 
+    @Volatile
     private var socket: WebSocket? = null
+    @Volatile
     private var pairSocket: WebSocket? = null
+    private var reconnectJob: Job? = null
+    private var lastUrl: String = ""
+    private var lastToken: String = ""
+    private var manualDisconnect: Boolean = true
+    private var reconnectAttempt: Int = 0
 
     private val _connectionState = MutableStateFlow(ConnectionState.DISCONNECTED)
     val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
@@ -35,48 +51,97 @@ class KeplerSocketClient {
     val events: SharedFlow<IncomingEvent> = _events.asSharedFlow()
 
     fun connect(serverUrl: String, token: String) {
-        disconnect()
         val url = serverUrl.trim()
         if (!url.startsWith("ws://") && !url.startsWith("wss://")) {
             _connectionState.value = ConnectionState.ERROR
             _errorMessage.value = "Use um endereço ws:// ou wss:// válido."
             return
         }
+        reconnectJob?.cancel()
+        reconnectAttempt = 0
+        lastUrl = url
+        lastToken = token.trim()
+        manualDisconnect = false
+        openSocket(url, lastToken)
+    }
+
+    fun reconnectIfNeeded() {
+        if (manualDisconnect || lastUrl.isBlank() || lastToken.isBlank()) return
+        val st = _connectionState.value
+        if (st == ConnectionState.DISCONNECTED || st == ConnectionState.ERROR) {
+            reconnectJob?.cancel()
+            openSocket(lastUrl, lastToken)
+        }
+    }
+
+    private fun openSocket(url: String, token: String) {
+        val old = socket
+        socket = null
+        old?.close(1000, "Reconectando")
+
         _errorMessage.value = ""
         _connectionState.value = ConnectionState.CONNECTING
 
         val reqBuilder = Request.Builder().url(url)
         if (token.isNotBlank()) {
-            reqBuilder.addHeader("Authorization", "Bearer ${token.trim()}")
+            reqBuilder.addHeader("Authorization", "Bearer $token")
         }
-        socket = http.newWebSocket(
+        lateinit var created: WebSocket
+        created = http.newWebSocket(
             reqBuilder.build(),
             object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
+                    if (webSocket !== socket) return
+                    reconnectAttempt = 0
                     _connectionState.value = ConnectionState.CONNECTED
                     _errorMessage.value = ""
                     send(OutgoingMessage(type = "get_details"))
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
+                    if (webSocket !== socket) return
                     _events.tryEmit(parseIncomingEvent(text))
                 }
 
                 override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    if (webSocket !== socket) return
                     webSocket.close(code, reason)
-                    _connectionState.value = ConnectionState.DISCONNECTED
                 }
 
                 override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                    if (webSocket !== socket) return
+                    socket = null
                     _connectionState.value = ConnectionState.DISCONNECTED
+                    if (!manualDisconnect && code != 1000) {
+                        scheduleReconnect()
+                    }
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    if (webSocket !== socket) return
+                    socket = null
                     _connectionState.value = ConnectionState.ERROR
                     _errorMessage.value = t.message ?: "Falha de conexão com o Desktop"
+                    if (!manualDisconnect && response?.code != 401) {
+                        scheduleReconnect()
+                    }
                 }
             },
         )
+        socket = created
+    }
+
+    private fun scheduleReconnect() {
+        if (manualDisconnect || lastUrl.isBlank() || lastToken.isBlank()) return
+        reconnectJob?.cancel()
+        val delayMs = minOf(15_000L, 1_500L shl minOf(reconnectAttempt, 4))
+        reconnectAttempt++
+        reconnectJob = scope.launch {
+            delay(delayMs)
+            if (!manualDisconnect && _connectionState.value != ConnectionState.CONNECTED) {
+                openSocket(lastUrl, lastToken)
+            }
+        }
     }
 
     fun pairWithDesktop(
@@ -97,33 +162,70 @@ class KeplerSocketClient {
         }
         val req = Request.Builder().url(target).build()
         var settled = false
+        var derivedKey: ByteArray? = null
+        var sessionNonce = ""
+        var sentRequest = false
+
+        fun sendProofRequest(ws: WebSocket, srvPairId: String, salt: String, nonce: String) {
+            if (sentRequest) return
+            sentRequest = true
+            val effectivePairId = pairId.ifBlank { srvPairId }
+            val proof = if (salt.isNotBlank() && nonce.isNotBlank()) {
+                val key = PairingCrypto.derivePairingKey(pin, salt, effectivePairId)
+                derivedKey = key
+                sessionNonce = nonce
+                PairingCrypto.computeProof(key, effectivePairId, nonce, deviceId)
+            } else {
+                null
+            }
+            val payload = keplerJson.encodeToString(
+                OutgoingMessage.serializer(),
+                OutgoingMessage(
+                    type = "pair_request",
+                    device_id = deviceId,
+                    device_name = deviceName,
+                    pair_id = effectivePairId,
+                    pin = if (proof == null) pin.trim().replace("-", "") else null,
+                    code = code.ifBlank { null },
+                    proof = proof,
+                ),
+            )
+            ws.send(payload)
+        }
+
         pairSocket = http.newWebSocket(
             req,
             object : WebSocketListener() {
                 override fun onOpen(webSocket: WebSocket, response: Response) {
-                    val payload = keplerJson.encodeToString(
-                        OutgoingMessage.serializer(),
-                        OutgoingMessage(
-                            type = "pair_request",
-                            device_id = deviceId,
-                            device_name = deviceName,
-                            pair_id = pairId,
-                            pin = pin.trim().replace("-", ""),
-                            code = code,
-                        ),
-                    )
-                    webSocket.send(payload)
+                    // Aguarda pair_info do servidor com sal e nonce para derivar prova criptográfica do PIN
                 }
 
                 override fun onMessage(webSocket: WebSocket, text: String) {
                     val obj = runCatching { keplerJson.decodeFromString<JsonObject>(text) }.getOrNull() ?: return
                     val kind = obj["type"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                    if (kind == "pair_accepted" && !settled) {
+                    if (kind == "pair_info" && !sentRequest) {
+                        val srvPairId = obj["pair_id"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        val salt = obj["salt"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        val nonce = obj["nonce"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        sendProofRequest(webSocket, srvPairId, salt, nonce)
+                    } else if (kind == "pair_accepted" && !settled) {
                         settled = true
-                        val token = obj["token"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        val encTok = obj["encrypted_token"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        val mac = obj["token_mac"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        val nonce = obj["nonce"]?.jsonPrimitive?.contentOrNull ?: sessionNonce
+                        val plainTok = obj["token"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        val finalToken = if (encTok.isNotBlank() && mac.isNotBlank() && derivedKey != null) {
+                            PairingCrypto.decryptToken(derivedKey!!, nonce, encTok, mac).orEmpty()
+                        } else {
+                            plainTok
+                        }
                         val host = obj["host_name"]?.jsonPrimitive?.contentOrNull.orEmpty()
                         webSocket.close(1000, "Pareado")
-                        onAccepted(token, host)
+                        if (finalToken.isNotBlank()) {
+                            onAccepted(finalToken, host)
+                        } else {
+                            onRejected("Falha na verificação criptográfica do token.")
+                        }
                     } else if (kind == "pair_rejected" && !settled) {
                         settled = true
                         val reason = obj["reason"]?.jsonPrimitive?.contentOrNull ?: "Pareamento negado."
@@ -152,8 +254,12 @@ class KeplerSocketClient {
     }
 
     fun disconnect() {
-        socket?.close(1000, "Desconectado pelo usuário")
+        manualDisconnect = true
+        reconnectJob?.cancel()
+        reconnectJob = null
+        val old = socket
         socket = null
+        old?.close(1000, "Desconectado pelo usuário")
         pairSocket?.close(1000, "Desconectado")
         pairSocket = null
         _connectionState.value = ConnectionState.DISCONNECTED

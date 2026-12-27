@@ -71,6 +71,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -116,6 +117,16 @@ fun KeplerApp(vm: KeplerViewModel = viewModel()) {
     val chat by vm.chat.collectAsStateWithLifecycle()
     val pendingAsk by vm.pendingAsk.collectAsStateWithLifecycle()
     val remoteLog by vm.remoteLog.collectAsStateWithLifecycle()
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                vm.onAppResumed()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
     val localModel by vm.localModel.collectAsStateWithLifecycle()
     val localModels by vm.localModels.collectAsStateWithLifecycle()
     val brains by vm.brains.collectAsStateWithLifecycle()
@@ -670,9 +681,9 @@ private fun PairingTab(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Pareamento estilo KDE Connect", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("Pareamento rápido", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text(
-            "Rode /remote no Kepler do PC. Cada sessão gera um QR Code e PIN únicos (6 dígitos) com confirmação no computador.",
+            "Rode /remote no Kepler (Desktop ou kp code no terminal) e escaneie o QR Code para conectar em 1 toque, ou digite o IP e o PIN criptografado de 6 dígitos.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

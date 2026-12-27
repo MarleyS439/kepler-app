@@ -198,11 +198,17 @@ class KeplerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun pairWithPin(wsUrlInput: String, pinInput: String) {
-        val cleanWs = wsUrlInput.trim()
+        val raw = wsUrlInput.trim()
+        val cleanWs = when {
+            raw.startsWith("ws://") || raw.startsWith("wss://") -> raw
+            raw.contains(":") -> "ws://$raw/ws"
+            raw.isNotBlank() -> "ws://$raw:8765/ws"
+            else -> ""
+        }
         val pairUrl = cleanWs.replace(Regex("/ws(\\?.*)?$"), "/pair")
         val cleanPin = pinInput.trim().replace("-", "")
-        if (cleanPin.length != 6) {
-            _pairingStatus.value = "Informe o PIN de 6 dígitos exibido no PC."
+        if (cleanWs.isBlank() || cleanPin.length != 6) {
+            _pairingStatus.value = "Informe o IP/endereço do PC e o PIN de 6 dígitos."
             return
         }
         startPairingHandshake(
@@ -212,6 +218,12 @@ class KeplerViewModel(app: Application) : AndroidViewModel(app) {
             pin = cleanPin,
             code = "",
         )
+    }
+
+    fun onAppResumed() {
+        if (_pairing.value.autoConnect) {
+            socket.reconnectIfNeeded()
+        }
     }
 
     private fun startPairingHandshake(

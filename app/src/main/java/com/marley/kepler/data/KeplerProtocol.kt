@@ -32,6 +32,7 @@ data class OutgoingMessage(
     val pair_id: String? = null,
     val pin: String? = null,
     val code: String? = null,
+    val proof: String? = null,
     val device_id: String? = null,
     val device_name: String? = null,
 )
@@ -103,11 +104,66 @@ data class PairingQrData(
     val pairUrl: String = "",
     val token: String = "",
     val pairId: String = "",
+    val salt: String = "",
     val pin: String = "",
     val code: String = "",
     val hostName: String = "",
 ) {
     val usesKdeStylePair: Boolean get() = pairUrl.isNotBlank() && pin.isNotBlank()
+}
+
+object PairingCrypto {
+    fun derivePairingKey(pin: String, salt: String, pairId: String): ByteArray {
+        val cleanPin = pin.trim().replace("-", "")
+        val factory = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+        val spec = javax.crypto.spec.PBEKeySpec(
+            cleanPin.toCharArray(),
+            "$salt:$pairId".toByteArray(Charsets.UTF_8),
+            10_000,
+            256,
+        )
+        return factory.generateSecret(spec).encoded
+    }
+
+    fun computeProof(key: ByteArray, pairId: String, nonce: String, deviceId: String): String {
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(javax.crypto.spec.SecretKeySpec(key, "HmacSHA256"))
+        val digest = mac.doFinal("pair:$pairId:$nonce:$deviceId".toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    fun decryptToken(key: ByteArray, nonce: String, encB64: String, expectedMacHex: String): String? {
+        val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+        mac.init(javax.crypto.spec.SecretKeySpec(key, "HmacSHA256"))
+        val actualMac = mac.doFinal("mac:$encB64".toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        if (!java.security.MessageDigest.isEqual(
+                actualMac.toByteArray(Charsets.UTF_8),
+                expectedMacHex.lowercase().toByteArray(Charsets.UTF_8),
+            )
+        ) {
+            return null
+        }
+        val cipher = runCatching {
+            android.util.Base64.decode(encB64, android.util.Base64.URL_SAFE)
+        }.getOrNull() ?: return null
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        val stream = ByteArray(cipher.size)
+        var offset = 0
+        var counter = 0
+        while (offset < cipher.size) {
+            md.reset()
+            md.update(key)
+            md.update(":enc:$nonce:$counter".toByteArray(Charsets.UTF_8))
+            val block = md.digest()
+            val take = minOf(block.size, cipher.size - offset)
+            System.arraycopy(block, 0, stream, offset, take)
+            offset += take
+            counter++
+        }
+        val plain = ByteArray(cipher.size) { i -> (cipher[i].toInt() xor stream[i].toInt()).toByte() }
+        return plain.toString(Charsets.UTF_8)
+    }
 }
 
 sealed interface IncomingEvent {
@@ -249,6 +305,7 @@ fun parsePairingQr(raw: String): PairingQrData? {
             pairUrl = params["pair_url"]?.trim().orEmpty(),
             token = params["token"]?.trim().orEmpty(),
             pairId = params["pair_id"]?.trim().orEmpty(),
+            salt = params["salt"]?.trim().orEmpty(),
             pin = params["pin"]?.trim().orEmpty(),
             code = params["code"]?.trim().orEmpty(),
             hostName = params["host"]?.trim().orEmpty(),
