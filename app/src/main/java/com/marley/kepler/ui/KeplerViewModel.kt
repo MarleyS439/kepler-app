@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.marley.kepler.data.BrainProviderInfo
+import com.marley.kepler.data.BrowserStepState
 import com.marley.kepler.data.ChatItem
 import com.marley.kepler.data.ConnectionState
 import com.marley.kepler.data.ConversationSummary
@@ -51,6 +52,9 @@ class KeplerViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _pendingAsk = MutableStateFlow<PendingAsk?>(null)
     val pendingAsk: StateFlow<PendingAsk?> = _pendingAsk.asStateFlow()
+
+    private val _browserStep = MutableStateFlow<BrowserStepState?>(null)
+    val browserStep: StateFlow<BrowserStepState?> = _browserStep.asStateFlow()
 
     private val _remoteLog = MutableStateFlow<List<RemoteDeviceLog>>(emptyList())
     val remoteLog: StateFlow<List<RemoteDeviceLog>> = _remoteLog.asStateFlow()
@@ -148,10 +152,24 @@ class KeplerViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             is IncomingEvent.Ask -> {
-                _pendingAsk.value = PendingAsk(ev.id, ev.label, ev.detail)
+                _pendingAsk.value = PendingAsk(
+                    id = ev.id,
+                    label = ev.label,
+                    detail = ev.detail,
+                    level = ev.level,
+                    nonce = ev.nonce,
+                    diffPreview = ev.diffPreview,
+                )
             }
             IncomingEvent.AskEnd -> {
                 _pendingAsk.value = null
+            }
+            is IncomingEvent.BrowserStep -> {
+                _browserStep.value = if (ev.action == "cancelled") {
+                    null
+                } else {
+                    BrowserStepState(ev.runId, ev.step, ev.maxSteps, ev.url, ev.title, ev.action, ev.summary)
+                }
             }
             is IncomingEvent.DeviceAction -> {
                 val (ok, detail) = deviceExecutor.execute(ev.action, ev.value, ev.title)
@@ -325,8 +343,22 @@ class KeplerViewModel(app: Application) : AndroidViewModel(app) {
         socket.send(OutgoingMessage(type = "cancel"))
     }
 
+    fun pauseBrowser(reason: String = "paused") {
+        socket.send(OutgoingMessage(type = "browser_pause", reason = reason))
+    }
+
+    fun resumeBrowser() {
+        socket.send(OutgoingMessage(type = "browser_resume"))
+    }
+
+    fun takeoverBrowser() {
+        socket.send(OutgoingMessage(type = "browser_takeover"))
+    }
+
     fun answerConfirm(id: Int, allow: Boolean) {
-        socket.send(OutgoingMessage(type = "answer", id = id, allow = allow))
+        val current = _pendingAsk.value
+        val nonce = if (current != null && current.id == id) current.nonce.ifBlank { null } else null
+        socket.send(OutgoingMessage(type = "answer", id = id, allow = allow, nonce = nonce))
         _pendingAsk.value = null
     }
 

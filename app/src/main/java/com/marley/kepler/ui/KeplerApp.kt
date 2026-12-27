@@ -5,7 +5,9 @@ import android.content.Intent
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -22,47 +24,54 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AddComment
+import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Devices
-import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.OpenInBrowser
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Badge
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -70,22 +79,29 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -95,6 +111,7 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.marley.kepler.R
 import com.marley.kepler.data.BrainProviderInfo
+import com.marley.kepler.data.BrowserStepState
 import com.marley.kepler.data.ChatItem
 import com.marley.kepler.data.ConnectionState
 import com.marley.kepler.data.ConversationSummary
@@ -102,9 +119,9 @@ import com.marley.kepler.data.DesktopState
 import com.marley.kepler.data.PairingConfig
 import com.marley.kepler.data.PairingQrData
 import com.marley.kepler.data.PendingAsk
-import com.marley.kepler.data.RemoteDeviceLog
 import com.marley.kepler.data.parsePairingQr
 import com.marley.kepler.ui.components.MarkdownText
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -116,7 +133,13 @@ fun KeplerApp(vm: KeplerViewModel = viewModel()) {
     val desktop by vm.desktop.collectAsStateWithLifecycle()
     val chat by vm.chat.collectAsStateWithLifecycle()
     val pendingAsk by vm.pendingAsk.collectAsStateWithLifecycle()
-    val remoteLog by vm.remoteLog.collectAsStateWithLifecycle()
+    val browserStep by vm.browserStep.collectAsStateWithLifecycle()
+    val localModel by vm.localModel.collectAsStateWithLifecycle()
+    val localModels by vm.localModels.collectAsStateWithLifecycle()
+    val brains by vm.brains.collectAsStateWithLifecycle()
+    val conversations by vm.conversations.collectAsStateWithLifecycle()
+    val isSpeaking by vm.isSpeaking.collectAsStateWithLifecycle()
+
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val obs = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -127,154 +150,257 @@ fun KeplerApp(vm: KeplerViewModel = viewModel()) {
         lifecycleOwner.lifecycle.addObserver(obs)
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
-    val localModel by vm.localModel.collectAsStateWithLifecycle()
-    val localModels by vm.localModels.collectAsStateWithLifecycle()
-    val brains by vm.brains.collectAsStateWithLifecycle()
-    val conversations by vm.conversations.collectAsStateWithLifecycle()
-    val isSpeaking by vm.isSpeaking.collectAsStateWithLifecycle()
 
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
     var showBrainsSheet by remember { mutableStateOf(false) }
-    var showConversationsSheet by remember { mutableStateOf(false) }
+    var showPairingSheet by remember { mutableStateOf(false) }
+    var showActionsSheet by remember { mutableStateOf(false) }
+    var convSearch by remember { mutableStateOf("") }
 
-    Scaffold(
-        topBar = {
-            CenterAlignedTopAppBar(
-                navigationIcon = {
+    val statusDotColor = when (conn) {
+        ConnectionState.CONNECTED -> Color(0xFF22C55E)
+        ConnectionState.CONNECTING -> Color(0xFFF59E0B)
+        ConnectionState.ERROR -> Color(0xFFEF4444)
+        ConnectionState.DISCONNECTED -> MaterialTheme.colorScheme.outline
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet(modifier = Modifier.widthIn(max = 310.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(start = 8.dp),
-                    ) {
-                        IconButton(
-                            onClick = {
-                                if (conn == ConnectionState.CONNECTED) vm.refreshDetails()
-                                showConversationsSheet = true
-                            },
-                        ) {
-                            Icon(Icons.Default.History, contentDescription = "Conversas")
-                        }
-                    }
-                },
-                title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.clickable(enabled = conn == ConnectionState.CONNECTED) {
-                            vm.refreshDetails()
-                            showBrainsSheet = true
-                        },
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                     ) {
                         Image(
                             painter = painterResource(R.drawable.ic_kepler_brand),
                             contentDescription = "Kepler",
-                            modifier = Modifier.size(26.dp),
+                            modifier = Modifier.size(28.dp),
                         )
-                        Column {
-                            Text("Kepler", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                text = when (conn) {
-                                    ConnectionState.CONNECTED -> "${desktop.brainLabel} ▾"
-                                    ConnectionState.CONNECTING -> "Conectando ao PC…"
-                                    ConnectionState.ERROR -> "Erro de conexão"
-                                    ConnectionState.DISCONNECTED -> "Desktop desconectado"
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Kepler", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(statusDotColor))
+                                Text(
+                                    when (conn) {
+                                        ConnectionState.CONNECTED -> "Conectado ao PC"
+                                        ConnectionState.CONNECTING -> "Conectando…"
+                                        ConnectionState.ERROR -> "Falha de conexão"
+                                        ConnectionState.DISCONNECTED -> "Desconectado"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            vm.newConversation()
+                            scope.launch { drawerState.close() }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                    ) {
+                        Icon(Icons.Default.AddComment, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Nova conversa")
+                    }
+
+                    OutlinedTextField(
+                        value = convSearch,
+                        onValueChange = {
+                            convSearch = it
+                            if (conn == ConnectionState.CONNECTED) vm.listConversations(it)
+                        },
+                        placeholder = { Text("Buscar conversas") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(24.dp),
+                        trailingIcon = {
+                            IconButton(onClick = { if (conn == ConnectionState.CONNECTED) vm.listConversations(convSearch) }) {
+                                Icon(Icons.Default.Refresh, contentDescription = "Atualizar", modifier = Modifier.size(18.dp))
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    Text(
+                        "Recentes",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp, start = 4.dp),
+                    )
+
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        if (conversations.isEmpty()) {
+                            item {
+                                Text(
+                                    if (conn == ConnectionState.CONNECTED) "Nenhuma conversa salva ainda."
+                                    else "Conecte ao PC para ver seu histórico.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+                                )
+                            }
+                        }
+                        items(conversations, key = { it.id }) { c ->
+                            NavigationDrawerItem(
+                                label = {
+                                    Text(
+                                        c.title,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontWeight = if (c.current) FontWeight.SemiBold else FontWeight.Normal,
+                                    )
                                 },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (conn == ConnectionState.CONNECTED) {
-                                    MaterialTheme.colorScheme.secondary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                selected = c.current,
+                                onClick = {
+                                    vm.openConversation(c.id)
+                                    scope.launch { drawerState.close() }
                                 },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                shape = RoundedCornerShape(12.dp),
                             )
                         }
                     }
-                },
-                actions = {
-                    IconButton(onClick = {
-                        if (isSpeaking) vm.stopSpeaking() else vm.toggleTts()
-                    }) {
-                        Icon(
-                            imageVector = if (pairing.ttsEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
-                            contentDescription = if (pairing.ttsEnabled) "Voz no celular ativa" else "Voz no celular desativada",
-                            tint = if (isSpeaking) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    val badgeColor = when (conn) {
-                        ConnectionState.CONNECTED -> MaterialTheme.colorScheme.secondary
-                        ConnectionState.CONNECTING -> MaterialTheme.colorScheme.tertiary
-                        ConnectionState.ERROR -> MaterialTheme.colorScheme.error
-                        ConnectionState.DISCONNECTED -> MaterialTheme.colorScheme.outline
-                    }
-                    Badge(containerColor = badgeColor, modifier = Modifier.padding(end = 12.dp))
-                },
-            )
-        },
-        bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = tab == 0,
-                    onClick = { tab = 0 },
-                    icon = { Icon(Icons.Default.ChatBubbleOutline, contentDescription = null) },
-                    label = { Text("Conversa") },
-                )
-                NavigationBarItem(
-                    selected = tab == 1,
-                    onClick = { tab = 1 },
-                    icon = { Icon(Icons.Default.Devices, contentDescription = null) },
-                    label = { Text("Controle") },
-                )
-                NavigationBarItem(
-                    selected = tab == 2,
-                    onClick = { tab = 2 },
-                    icon = { Icon(Icons.Default.Link, contentDescription = null) },
-                    label = { Text("Parear") },
-                )
+
+                    HorizontalDivider()
+
+                    NavigationDrawerItem(
+                        icon = { Icon(Icons.Default.Psychology, contentDescription = null) },
+                        label = { Text("Modelo · ${desktop.brainLabel.ifBlank { "Local" }}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        selected = false,
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            if (conn == ConnectionState.CONNECTED) vm.refreshDetails()
+                            showBrainsSheet = true
+                        },
+                    )
+                    NavigationDrawerItem(
+                        icon = { Icon(Icons.Default.Tune, contentDescription = null) },
+                        label = { Text("Ações rápidas do PC") },
+                        selected = false,
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            showActionsSheet = true
+                        },
+                    )
+                    NavigationDrawerItem(
+                        icon = { Icon(Icons.Default.Link, contentDescription = null) },
+                        label = { Text(if (conn == ConnectionState.CONNECTED) "Conexão (Conectado)" else "Conectar ao PC") },
+                        selected = false,
+                        onClick = {
+                            scope.launch { drawerState.close() }
+                            showPairingSheet = true
+                        },
+                    )
+                }
             }
         },
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .consumeWindowInsets(innerPadding),
-        ) {
-            when (tab) {
-                0 -> ChatTab(
+    ) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
+            topBar = {
+                CenterAlignedTopAppBar(
+                    colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                    ),
+                    navigationIcon = {
+                        IconButton(onClick = {
+                            if (conn == ConnectionState.CONNECTED) vm.refreshDetails()
+                            scope.launch { drawerState.open() }
+                        }) {
+                            Icon(Icons.Default.Menu, contentDescription = "Menu")
+                        }
+                    },
+                    title = {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                            onClick = {
+                                if (conn == ConnectionState.CONNECTED) {
+                                    vm.refreshDetails()
+                                    showBrainsSheet = true
+                                } else {
+                                    showPairingSheet = true
+                                }
+                            },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(statusDotColor))
+                                Text(
+                                    text = if (conn == ConnectionState.CONNECTED) {
+                                        desktop.brainLabel.ifBlank { "Kepler" }
+                                    } else {
+                                        "Desconectado"
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.widthIn(max = 170.dp),
+                                )
+                                Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = {
+                            if (isSpeaking) vm.stopSpeaking() else vm.toggleTts()
+                        }) {
+                            Icon(
+                                if (pairing.ttsEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                                contentDescription = "Voz",
+                                tint = if (isSpeaking) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        IconButton(onClick = { vm.newConversation() }) {
+                            Icon(Icons.Default.AddComment, contentDescription = "Nova conversa")
+                        }
+                    },
+                )
+            },
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .consumeWindowInsets(innerPadding),
+            ) {
+                ModernChatScreen(
+                    conn = conn,
                     chat = chat,
                     desktop = desktop,
                     pendingAsk = pendingAsk,
+                    browserStep = browserStep,
                     isSpeaking = isSpeaking,
                     onSend = { vm.sendPrompt(it) },
                     onCancel = { vm.cancelDesktop() },
                     onAnswer = { id, allow -> vm.answerConfirm(id, allow) },
                     onSpeak = { vm.speakMessage(it) },
                     onStopSpeak = { vm.stopSpeaking() },
-                )
-                1 -> RemoteControlTab(
-                    conn = conn,
-                    desktop = desktop,
-                    remoteLog = remoteLog,
-                    onCommand = { vm.sendPrompt(it) },
-                    onOpenBrains = {
-                        vm.refreshDetails()
-                        showBrainsSheet = true
-                    },
-                    onOpenConversations = {
-                        vm.refreshDetails()
-                        showConversationsSheet = true
-                    },
-                    onOpenPair = { tab = 2 },
-                )
-                else -> PairingTab(
-                    conn = conn,
-                    error = connErr,
-                    pairingStatus = pairingStatus,
-                    pairing = pairing,
-                    onPairQr = { vm.pairWithQr(it) },
-                    onPairPin = { url, pin -> vm.pairWithPin(url, pin) },
-                    onConnect = { url, token, auto -> vm.connect(url, token, auto) },
-                    onDisconnect = { vm.disconnect() },
+                    onOpenPairing = { showPairingSheet = true },
+                    onPauseBrowser = { vm.pauseBrowser() },
+                    onResumeBrowser = { vm.resumeBrowser() },
+                    onTakeoverBrowser = { vm.takeoverBrowser() },
                 )
             }
         }
@@ -295,41 +421,50 @@ fun KeplerApp(vm: KeplerViewModel = viewModel()) {
         }
     }
 
-    if (showConversationsSheet) {
-        ModalBottomSheet(onDismissRequest = { showConversationsSheet = false }) {
-            ConversationsSheet(
-                conversations = conversations,
-                onRefresh = { vm.listConversations(it) },
-                onOpen = { id ->
-                    vm.openConversation(id)
-                    showConversationsSheet = false
-                    tab = 0
+    if (showActionsSheet) {
+        ModalBottomSheet(onDismissRequest = { showActionsSheet = false }) {
+            QuickActionsSheet(
+                onCommand = {
+                    vm.sendPrompt(it)
+                    showActionsSheet = false
                 },
-                onNew = {
-                    vm.newConversation()
-                    showConversationsSheet = false
-                    tab = 0
-                },
-                onClear = {
-                    vm.clearConversation()
-                    showConversationsSheet = false
-                },
+            )
+        }
+    }
+
+    if (showPairingSheet) {
+        ModalBottomSheet(onDismissRequest = { showPairingSheet = false }) {
+            PairingSheet(
+                conn = conn,
+                error = connErr,
+                pairingStatus = pairingStatus,
+                pairing = pairing,
+                onPairQr = { vm.pairWithQr(it) },
+                onPairPin = { url, pin -> vm.pairWithPin(url, pin) },
+                onConnect = { url, token, auto -> vm.connect(url, token, auto) },
+                onDisconnect = { vm.disconnect() },
             )
         }
     }
 }
 
 @Composable
-private fun ChatTab(
+private fun ModernChatScreen(
+    conn: ConnectionState,
     chat: List<ChatItem>,
     desktop: DesktopState,
     pendingAsk: PendingAsk?,
+    browserStep: BrowserStepState?,
     isSpeaking: Boolean,
     onSend: (String) -> Unit,
     onCancel: () -> Unit,
     onAnswer: (Int, Boolean) -> Unit,
     onSpeak: (String) -> Unit,
     onStopSpeak: () -> Unit,
+    onOpenPairing: () -> Unit,
+    onPauseBrowser: () -> Unit,
+    onResumeBrowser: () -> Unit,
+    onTakeoverBrowser: () -> Unit,
 ) {
     var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -346,50 +481,29 @@ private fun ChatTab(
     }
 
     Column(modifier = Modifier.fillMaxSize().imePadding()) {
-        if (desktop.busy) {
-            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            listOf(
-                "Resuma a aba do Konstela",
-                "Abra visualmente no Konstela",
-                "Como está o sistema no PC?",
-                "Pause a música no PC",
-            ).forEach { quick ->
-                AssistChip(
-                    onClick = { onSend(quick) },
-                    label = { Text(quick, maxLines = 1) },
-                )
-            }
+        if (browserStep != null) {
+            BrowserStepBanner(
+                step = browserStep,
+                onPause = onPauseBrowser,
+                onResume = onResumeBrowser,
+                onTakeover = onTakeoverBrowser,
+                onCancel = onCancel,
+            )
         }
 
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             if (chat.isEmpty()) {
                 item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Kepler Remoto", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "Peça por texto ou voz aqui no celular: o Kepler decide quando responder rápido em headless ou ir visualmente ao Konstela e trazer os resultados.",
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
-                    }
+                    EmptyChatHero(
+                        conn = conn,
+                        onOpenPairing = onOpenPairing,
+                        onPickSuggestion = onSend,
+                    )
                 }
             }
             items(chat, key = { it.id }) { item ->
@@ -399,88 +513,117 @@ private fun ChatTab(
                         horizontalArrangement = Arrangement.End,
                     ) {
                         Surface(
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            shape = RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp),
+                            modifier = Modifier.widthIn(max = 290.dp),
                         ) {
                             Text(
                                 item.text,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                style = MaterialTheme.typography.bodyLarge,
                             )
                         }
                     }
-                    is ChatItem.AssistantMessage -> Surface(
-                        color = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 2.dp,
-                        shape = RoundedCornerShape(16.dp),
+
+                    is ChatItem.AssistantMessage -> Column(
                         modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (item.text.isBlank()) {
-                                Text("…", style = MaterialTheme.typography.bodyMedium)
-                            } else {
-                                MarkdownText(markdown = item.text)
-                            }
-                            if (!item.streaming && item.text.isNotBlank()) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.End,
-                                ) {
-                                    IconButton(
-                                        onClick = { if (isSpeaking) onStopSpeak() else onSpeak(item.text) },
-                                        modifier = Modifier.size(28.dp),
+                        Row(
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.ic_kepler_brand),
+                                contentDescription = "Kepler",
+                                modifier = Modifier.padding(top = 2.dp).size(22.dp),
+                            )
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (item.text.isBlank()) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        Icon(
-                                            if (isSpeaking) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
-                                            contentDescription = "Ouvir resposta",
-                                            modifier = Modifier.size(16.dp),
+                                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                                        Text(
+                                            desktop.statusLabel.ifBlank { "Pensando…" },
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
-                                    IconButton(
-                                        onClick = { clipboard.setText(AnnotatedString(item.text)) },
-                                        modifier = Modifier.size(28.dp),
-                                    ) {
-                                        Icon(
-                                            Icons.Default.ContentCopy,
-                                            contentDescription = "Copiar resposta",
-                                            modifier = Modifier.size(16.dp),
-                                        )
+                                } else {
+                                    MarkdownText(markdown = item.text)
+                                }
+                                if (!item.streaming && item.text.isNotBlank()) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        IconButton(
+                                            onClick = { clipboard.setText(AnnotatedString(item.text)) },
+                                            modifier = Modifier.size(30.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.Default.ContentCopy,
+                                                contentDescription = "Copiar",
+                                                modifier = Modifier.size(16.dp),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { if (isSpeaking) onStopSpeak() else onSpeak(item.text) },
+                                            modifier = Modifier.size(30.dp),
+                                        ) {
+                                            Icon(
+                                                if (isSpeaking) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
+                                                contentDescription = "Ouvir",
+                                                modifier = Modifier.size(16.dp),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
                     }
+
                     is ChatItem.ToolStep -> Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(Icons.Default.Build, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(
+                                Icons.Default.Build,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp),
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
                             Text(
                                 buildString {
                                     append(item.name)
                                     if (item.detail.isNotBlank()) append(" · ").append(item.detail)
                                 },
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 2,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
+
                     is ChatItem.NoticeCard -> Surface(
-                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f),
-                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
                             item.text,
-                            modifier = Modifier.padding(12.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                             style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -489,175 +632,293 @@ private fun ChatTab(
 
         if (pendingAsk != null) {
             Card(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(pendingAsk.label, fontWeight = FontWeight.SemiBold)
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(pendingAsk.label, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleSmall)
                     if (pendingAsk.detail.isNotBlank()) {
                         Text(pendingAsk.detail, style = MaterialTheme.typography.bodySmall)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { onAnswer(pendingAsk.id, false) }) { Text("Negar") }
-                        Button(onClick = { onAnswer(pendingAsk.id, true) }) { Text("Autorizar") }
+                    if (pendingAsk.diffPreview.isNotBlank()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                pendingAsk.diffPreview,
+                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(10.dp),
+                                maxLines = 12,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = { onAnswer(pendingAsk.id, false) }, modifier = Modifier.weight(1f)) {
+                            Text("Negar")
+                        }
+                        Button(onClick = { onAnswer(pendingAsk.id, true) }, modifier = Modifier.weight(1f)) {
+                            Text("Autorizar")
+                        }
                     }
                 }
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        // Composer flutuante estilo pílula (Claude / ChatGPT / Gemini)
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            tonalElevation = 2.dp,
         ) {
-            OutlinedTextField(
-                value = input,
-                onValueChange = { input = it },
-                modifier = Modifier.weight(1f),
-                placeholder = { Text("Peça ao Kepler no PC…") },
-                maxLines = 3,
-                shape = RoundedCornerShape(24.dp),
-            )
-            IconButton(
-                onClick = {
-                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                        putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
-                        putExtra(RecognizerIntent.EXTRA_PROMPT, "Fale seu comando para o Kepler")
-                    }
-                    runCatching { voiceLauncher.launch(intent) }
-                },
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.Bottom,
             ) {
-                Icon(Icons.Default.Mic, contentDescription = "Falar")
-            }
-            FilledIconButton(
-                onClick = {
-                    if (desktop.busy) {
-                        onCancel()
-                    } else if (input.isNotBlank()) {
-                        val txt = input
-                        input = ""
-                        onSend(txt)
-                    }
-                },
-            ) {
-                Icon(
-                    if (desktop.busy) Icons.Default.Stop else Icons.AutoMirrored.Filled.Send,
-                    contentDescription = if (desktop.busy) "Cancelar" else "Enviar",
+                TextField(
+                    value = input,
+                    onValueChange = { input = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("Pergunte ao Kepler…") },
+                    maxLines = 5,
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                    ),
                 )
+                IconButton(
+                    onClick = {
+                        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
+                            putExtra(RecognizerIntent.EXTRA_PROMPT, "Fale seu comando para o Kepler")
+                        }
+                        runCatching { voiceLauncher.launch(intent) }
+                    },
+                    modifier = Modifier.padding(bottom = 4.dp),
+                ) {
+                    Icon(Icons.Default.Mic, contentDescription = "Falar")
+                }
+                val canSend = desktop.busy || input.isNotBlank()
+                FilledIconButton(
+                    onClick = {
+                        if (desktop.busy) {
+                            onCancel()
+                        } else if (input.isNotBlank()) {
+                            val txt = input
+                            input = ""
+                            onSend(txt)
+                        }
+                    },
+                    enabled = canSend,
+                    shape = CircleShape,
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = if (desktop.busy) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                    ),
+                    modifier = Modifier.padding(bottom = 4.dp).size(40.dp),
+                ) {
+                    Icon(
+                        if (desktop.busy) Icons.Default.Stop else Icons.Default.ArrowUpward,
+                        contentDescription = if (desktop.busy) "Parar" else "Enviar",
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun RemoteControlTab(
+private fun EmptyChatHero(
     conn: ConnectionState,
-    desktop: DesktopState,
-    remoteLog: List<RemoteDeviceLog>,
-    onCommand: (String) -> Unit,
-    onOpenBrains: () -> Unit,
-    onOpenConversations: () -> Unit,
-    onOpenPair: () -> Unit,
+    onOpenPairing: () -> Unit,
+    onPickSuggestion: (String) -> Unit,
 ) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 48.dp, bottom = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        item {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Kepler no Desktop", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text("Estado: ${conn.name} · Cérebro: ${desktop.brainLabel}")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (conn != ConnectionState.CONNECTED) {
-                            Button(onClick = onOpenPair) { Text("Configurar pareamento") }
-                        } else {
-                            OutlinedButton(onClick = onOpenBrains) {
-                                Icon(Icons.Default.Psychology, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Trocar cérebro")
-                            }
-                            OutlinedButton(onClick = onOpenConversations) {
-                                Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Conversas")
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+            modifier = Modifier.size(64.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Image(
+                    painter = painterResource(R.drawable.ic_kepler_brand),
+                    contentDescription = "Kepler",
+                    modifier = Modifier.size(38.dp),
+                )
+            }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                "Como posso ajudar?",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                if (conn == ConnectionState.CONNECTED) {
+                    "Conectado ao seu desktop · texto, voz e Konstela"
+                } else {
+                    "Conecte ao Kepler no PC para conversar e controlar tudo"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+
+        if (conn != ConnectionState.CONNECTED) {
+            Button(
+                onClick = onOpenPairing,
+                shape = RoundedCornerShape(24.dp),
+            ) {
+                Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Conectar ao PC")
+            }
+        }
+
+        val suggestions = listOf(
+            "Resumir aba" to "Resuma a aba atual do Konstela",
+            "Pesquisar preço" to "Compare preços e abra a melhor opção no Konstela",
+            "Status do PC" to "Como está o uso de CPU e memória no PC?",
+            "Controlar mídia" to "Pause a música no PC",
+        )
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            suggestions.chunked(2).forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    pair.forEach { (title, prompt) ->
+                        Surface(
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                            onClick = { onPickSuggestion(prompt) },
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    prompt,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                     }
                 }
             }
         }
-        item {
-            Text("Navegador Konstela (Visual)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(onClick = { onCommand("traga o Konstela para frente e me mostre a aba atual") }, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Focar Konstela")
-                    }
-                    OutlinedButton(onClick = { onCommand("resuma a aba atual do Konstela") }, modifier = Modifier.weight(1f)) {
-                        Text("Resumir aba")
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(onClick = { onCommand("quais abas estão abertas no Konstela?") }, modifier = Modifier.weight(1f)) {
-                        Text("Listar abas")
-                    }
-                    OutlinedButton(onClick = { onCommand("feche as outras abas do Konstela mantendo só a atual") }, modifier = Modifier.weight(1f)) {
-                        Text("Fechar extras")
-                    }
-                }
+    }
+}
+
+@Composable
+private fun BrowserStepBanner(
+    step: BrowserStepState,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onTakeover: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val paused = step.action == "paused" || step.action == "captcha_paused" || step.action == "takeover"
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = if (step.action == "captcha_paused") {
+            MaterialTheme.colorScheme.errorContainer
+        } else {
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+        },
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
+                Text(
+                    "Konstela · ${step.step}/${step.maxSteps} · ${step.summary.ifBlank { step.title }}",
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
             }
-        }
-        item {
-            Text("Mídia & Sistema no PC", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(onClick = { onCommand("pause a música") }, modifier = Modifier.weight(1f)) {
-                        Text("Pausar mídia")
-                    }
-                    OutlinedButton(onClick = { onCommand("próxima música") }, modifier = Modifier.weight(1f)) {
-                        Text("Próxima faixa")
-                    }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (paused) {
+                    AssistChip(onClick = onResume, label = { Text("Retomar") }, leadingIcon = { Icon(Icons.Default.PlayArrow, null, Modifier.size(14.dp)) })
+                } else {
+                    AssistChip(onClick = onPause, label = { Text("Pausar") }, leadingIcon = { Icon(Icons.Default.Pause, null, Modifier.size(14.dp)) })
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(onClick = { onCommand("verifique o uso de memória e CPU") }, modifier = Modifier.weight(1f)) {
-                        Text("CPU / RAM")
-                    }
-                    OutlinedButton(onClick = { onCommand("o que está na área de transferência do PC?") }, modifier = Modifier.weight(1f)) {
-                        Text("Ler clipboard PC")
-                    }
-                }
-            }
-        }
-        item {
-            Spacer(Modifier.height(4.dp))
-            Text("Registro bidirecional recente", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-        }
-        items(remoteLog, key = { it.id }) { entry ->
-            Surface(
-                tonalElevation = 1.dp,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(modifier = Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(entry.direction, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                    Text(entry.summary, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
+                AssistChip(onClick = onTakeover, label = { Text("Assumir") })
+                AssistChip(onClick = onCancel, label = { Text("Parar") }, leadingIcon = { Icon(Icons.Default.Stop, null, Modifier.size(14.dp)) })
             }
         }
     }
 }
 
 @Composable
-private fun PairingTab(
+private fun QuickActionsSheet(onCommand: (String) -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Ações rápidas no PC", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        val items = listOf(
+            "Focar Konstela" to "traga o Konstela para frente e me mostre a aba atual",
+            "Resumir aba atual" to "resuma a aba atual do Konstela",
+            "Listar abas abertas" to "quais abas estão abertas no Konstela?",
+            "Pausar mídia" to "pause a música",
+            "Próxima faixa" to "próxima música",
+            "Uso de CPU e RAM" to "verifique o uso de memória e CPU",
+            "Ler área de transferência" to "o que está na área de transferência do PC?",
+        )
+        items.forEach { (label, cmd) ->
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { onCommand(cmd) },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(Icons.Default.Devices, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun PairingSheet(
     conn: ConnectionState,
     error: String,
     pairingStatus: String,
@@ -676,14 +937,14 @@ private fun PairingTab(
 
     Column(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Pareamento rápido", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("Conectar ao Kepler Desktop", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text(
-            "Rode /remote no Kepler (Desktop ou kp code no terminal) e escaneie o QR Code para conectar em 1 toque, ou digite o IP e o PIN criptografado de 6 dígitos.",
+            "No PC, ative Configurações › Internet e integrações › Modo de integração (com ou sem Tailscale) e escaneie o QR Code ou digite o PIN.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -711,10 +972,11 @@ private fun PairingTab(
                     }
             },
             modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
         ) {
             Icon(Icons.Default.QrCodeScanner, contentDescription = null)
             Spacer(Modifier.width(8.dp))
-            Text("Ler QR Code único do PC")
+            Text("Escanear QR Code do PC")
         }
 
         OutlinedTextField(
@@ -723,6 +985,7 @@ private fun PairingTab(
             label = { Text("Endereço do PC (ws://IP:8765/ws)") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
+            shape = RoundedCornerShape(14.dp),
         )
 
         Row(
@@ -733,19 +996,20 @@ private fun PairingTab(
             OutlinedTextField(
                 value = pinCode,
                 onValueChange = { pinCode = it },
-                label = { Text("PIN do PC (ex: 482-910)") },
+                label = { Text("PIN (ex: 482-910)") },
                 modifier = Modifier.weight(1f),
                 singleLine = true,
+                shape = RoundedCornerShape(14.dp),
             )
-            Button(onClick = { onPairPin(serverUrl, pinCode) }) {
-                Text("Parear PIN")
+            Button(onClick = { onPairPin(serverUrl, pinCode) }, shape = RoundedCornerShape(14.dp)) {
+                Text("Parear")
             }
         }
 
         if (pairingStatus.isNotBlank()) {
             Surface(
                 color = MaterialTheme.colorScheme.secondaryContainer,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(pairingStatus, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
@@ -760,23 +1024,27 @@ private fun PairingTab(
             label = { Text("Token salvo do aparelho") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
+            shape = RoundedCornerShape(14.dp),
         )
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text("Conectar automaticamente ao abrir", modifier = Modifier.weight(1f))
+            Text("Conectar automaticamente", modifier = Modifier.weight(1f))
             Switch(checked = autoConnect, onCheckedChange = { autoConnect = it })
         }
         val shownErr = scanError.ifBlank { error }
         if (shownErr.isNotBlank()) {
             Text(shownErr, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(onClick = { onConnect(serverUrl, token, autoConnect) }) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = { onConnect(serverUrl, token, autoConnect) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
                 Text(if (conn == ConnectionState.CONNECTED) "Reconectar" else "Conectar")
             }
             if (conn == ConnectionState.CONNECTED || conn == ConnectionState.CONNECTING) {
-                OutlinedButton(onClick = onDisconnect) { Text("Desconectar") }
+                OutlinedButton(onClick = onDisconnect, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
+                    Text("Desconectar")
+                }
             }
         }
+        Spacer(Modifier.height(16.dp))
     }
 }
 
@@ -792,21 +1060,21 @@ private fun BrainPickerSheet(
         modifier = Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Trocar cérebro do Kepler", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text("Escolher modelo", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         Text("Ollama Local", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         val locals = if (localModels.isNotEmpty()) localModels else listOf(localModel.ifBlank { "local" })
         locals.forEach { m ->
             val isActive = activeBrain == "local" && (m == localModel || localModels.isEmpty())
             Surface(
                 tonalElevation = if (isActive) 4.dp else 1.dp,
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().clickable { onSelect("local", m) },
             ) {
                 Row(
-                    modifier = Modifier.padding(12.dp),
+                    modifier = Modifier.padding(14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -823,10 +1091,10 @@ private fun BrainPickerSheet(
                 val isActive = activeBrain == b.name
                 Surface(
                     tonalElevation = if (isActive) 4.dp else 1.dp,
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth().clickable { onSelect(b.name, b.model) },
                 ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -858,89 +1126,5 @@ private fun BrainPickerSheet(
             }
         }
         Spacer(Modifier.height(16.dp))
-    }
-}
-
-@Composable
-private fun ConversationsSheet(
-    conversations: List<ConversationSummary>,
-    onRefresh: (String) -> Unit,
-    onOpen: (String) -> Unit,
-    onNew: () -> Unit,
-    onClear: () -> Unit,
-) {
-    var search by remember { mutableStateOf("") }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text("Conversas no PC", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            Row {
-                TextButton(onClick = onNew) {
-                    Icon(Icons.Default.AddComment, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Nova")
-                }
-                TextButton(onClick = onClear) {
-                    Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Limpar")
-                }
-            }
-        }
-        OutlinedTextField(
-            value = search,
-            onValueChange = {
-                search = it
-                onRefresh(it)
-            },
-            label = { Text("Buscar conversa") },
-            trailingIcon = {
-                IconButton(onClick = { onRefresh(search) }) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Atualizar")
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-        )
-        LazyColumn(
-            modifier = Modifier.fillMaxWidth().height(320.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            items(conversations, key = { it.id }) { c ->
-                Surface(
-                    tonalElevation = if (c.current) 4.dp else 1.dp,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth().clickable { onOpen(c.id) },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(c.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (c.current) FontWeight.SemiBold else FontWeight.Normal)
-                            Text(
-                                "${c.updated.replace('T', ' ').take(16)} · ${c.questions} perg.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (c.current) {
-                            Text("atual", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                }
-            }
-        }
-        Spacer(Modifier.height(12.dp))
     }
 }

@@ -22,6 +22,8 @@ data class OutgoingMessage(
     val quiet: Boolean? = null,
     val id: Int? = null,
     val allow: Boolean? = null,
+    val nonce: String? = null,
+    val reason: String? = null,
     val provider: String? = null,
     val model: String? = null,
     val retry: Boolean? = null,
@@ -63,6 +65,19 @@ data class PendingAsk(
     val id: Int,
     val label: String,
     val detail: String,
+    val level: Int = 1,
+    val nonce: String = "",
+    val diffPreview: String = "",
+)
+
+data class BrowserStepState(
+    val runId: String = "",
+    val step: Int = 0,
+    val maxSteps: Int = 10,
+    val url: String = "",
+    val title: String = "",
+    val action: String = "",
+    val summary: String = "",
 )
 
 data class DesktopState(
@@ -175,8 +190,24 @@ sealed interface IncomingEvent {
     data class TextDelta(val delta: String) : IncomingEvent
     data class Tool(val title: String, val detail: String, val ok: Boolean) : IncomingEvent
     data class Notice(val text: String, val style: String, val quiet: Boolean) : IncomingEvent
-    data class Ask(val id: Int, val label: String, val detail: String) : IncomingEvent
+    data class Ask(
+        val id: Int,
+        val label: String,
+        val detail: String,
+        val level: Int = 1,
+        val nonce: String = "",
+        val diffPreview: String = "",
+    ) : IncomingEvent
     data object AskEnd : IncomingEvent
+    data class BrowserStep(
+        val runId: String,
+        val step: Int,
+        val maxSteps: Int,
+        val url: String,
+        val title: String,
+        val action: String,
+        val summary: String,
+    ) : IncomingEvent
     data class DeviceAction(val action: String, val value: String, val title: String) : IncomingEvent
     data class RemoteDetails(
         val activeBrain: String,
@@ -238,8 +269,20 @@ fun parseIncomingEvent(raw: String): IncomingEvent {
             id = obj["id"]?.jsonPrimitive?.intOrNull ?: 0,
             label = obj["label"]?.jsonPrimitive?.contentOrNull ?: "Autorização",
             detail = obj["detail"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            level = obj["level"]?.jsonPrimitive?.intOrNull ?: 1,
+            nonce = obj["nonce"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            diffPreview = obj["diff_preview"]?.jsonPrimitive?.contentOrNull.orEmpty(),
         )
         "ask_end" -> IncomingEvent.AskEnd
+        "browser_step" -> IncomingEvent.BrowserStep(
+            runId = obj["run_id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            step = obj["step"]?.jsonPrimitive?.intOrNull ?: 0,
+            maxSteps = obj["max_steps"]?.jsonPrimitive?.intOrNull ?: 10,
+            url = obj["url"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            title = obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            action = obj["action"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            summary = obj["summary"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+        )
         "device_action" -> IncomingEvent.DeviceAction(
             action = obj["action"]?.jsonPrimitive?.contentOrNull.orEmpty(),
             value = obj["value"]?.jsonPrimitive?.contentOrNull.orEmpty(),
