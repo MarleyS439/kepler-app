@@ -443,6 +443,7 @@ fun KeplerApp(vm: KeplerViewModel = viewModel()) {
                 onPairPin = { url, pin -> vm.pairWithPin(url, pin) },
                 onConnect = { url, token, auto -> vm.connect(url, token, auto) },
                 onDisconnect = { vm.disconnect() },
+                onConnectedClose = { showPairingSheet = false },
             )
         }
     }
@@ -680,8 +681,8 @@ private fun ModernChatScreen(
             tonalElevation = 2.dp,
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.Bottom,
+                modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextField(
                     value = input,
@@ -705,10 +706,11 @@ private fun ModernChatScreen(
                         }
                         runCatching { voiceLauncher.launch(intent) }
                     },
-                    modifier = Modifier.padding(bottom = 4.dp),
+                    modifier = Modifier.size(40.dp),
                 ) {
                     Icon(Icons.Default.Mic, contentDescription = "Falar")
                 }
+                Spacer(Modifier.width(4.dp))
                 val canSend = desktop.busy || input.isNotBlank()
                 FilledIconButton(
                     onClick = {
@@ -725,7 +727,7 @@ private fun ModernChatScreen(
                     colors = IconButtonDefaults.filledIconButtonColors(
                         containerColor = if (desktop.busy) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                     ),
-                    modifier = Modifier.padding(bottom = 4.dp).size(40.dp),
+                    modifier = Modifier.size(40.dp),
                 ) {
                     Icon(
                         if (desktop.busy) Icons.Default.Stop else Icons.Default.ArrowUpward,
@@ -927,6 +929,7 @@ private fun PairingSheet(
     onPairPin: (String, String) -> Unit,
     onConnect: (String, String, Boolean) -> Unit,
     onDisconnect: () -> Unit,
+    onConnectedClose: () -> Unit,
 ) {
     val context = LocalContext.current
     var serverUrl by remember(pairing.serverUrl) { mutableStateOf(pairing.serverUrl) }
@@ -934,6 +937,13 @@ private fun PairingSheet(
     var token by remember(pairing.token) { mutableStateOf(pairing.token) }
     var autoConnect by remember(pairing.autoConnect) { mutableStateOf(pairing.autoConnect) }
     var scanError by remember { mutableStateOf("") }
+    var showAdvanced by remember { mutableStateOf(false) }
+
+    LaunchedEffect(conn) {
+        if (conn == ConnectionState.CONNECTED) {
+            onConnectedClose()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -943,11 +953,19 @@ private fun PairingSheet(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Conectar ao Kepler Desktop", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Text(
-            "No PC, ative Configurações › Internet e integrações › Modo de integração (com ou sem Tailscale) e escaneie o QR Code ou digite o PIN.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("1. No PC, abra Configurações › Internet e integrações", style = MaterialTheme.typography.bodySmall)
+                Text("2. Deixe \"Usar Tailscale\" desligado se estiver no mesmo Wi-Fi", style = MaterialTheme.typography.bodySmall)
+                Text("3. Clique em \"Parear celular\" e aponte a câmera abaixo", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+
         Button(
             onClick = {
                 scanError = ""
@@ -971,18 +989,53 @@ private fun PairingSheet(
                         scanError = exc.message ?: "Não foi possível abrir o leitor de QR Code."
                     }
             },
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            shape = RoundedCornerShape(16.dp),
         ) {
             Icon(Icons.Default.QrCodeScanner, contentDescription = null)
             Spacer(Modifier.width(8.dp))
-            Text("Escanear QR Code do PC")
+            Text("Escanear QR Code do PC", fontWeight = FontWeight.SemiBold)
         }
 
+        if (pairingStatus.isNotBlank()) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (conn == ConnectionState.CONNECTING) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    }
+                    Text(pairingStatus, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+
+        val shownErr = scanError.ifBlank { error }
+        if (shownErr.isNotBlank()) {
+            Text(
+                if (shownErr.contains("failed to connect", ignoreCase = true) || shownErr.contains("timeout", ignoreCase = true)) {
+                    "Não foi possível alcançar o PC. Verifique se celular e PC estão no mesmo Wi-Fi (ou Tailscale ligado nos dois)."
+                } else {
+                    shownErr
+                },
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
+        HorizontalDivider()
+
+        Text("Ou parear manualmente (IP + PIN)", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(
             value = serverUrl,
             onValueChange = { serverUrl = it },
-            label = { Text("Endereço do PC (ws://IP:8765/ws)") },
+            label = { Text("IP do PC (ex: 192.168.1.113)") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
@@ -996,7 +1049,7 @@ private fun PairingSheet(
             OutlinedTextField(
                 value = pinCode,
                 onValueChange = { pinCode = it },
-                label = { Text("PIN (ex: 482-910)") },
+                label = { Text("PIN de 6 dígitos") },
                 modifier = Modifier.weight(1f),
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
@@ -1006,43 +1059,45 @@ private fun PairingSheet(
             }
         }
 
-        if (pairingStatus.isNotBlank()) {
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                shape = RoundedCornerShape(12.dp),
+        if (conn == ConnectionState.CONNECTED || conn == ConnectionState.CONNECTING) {
+            OutlinedButton(
+                onClick = onDisconnect,
                 modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
             ) {
-                Text(pairingStatus, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
+                Text("Desconectar")
             }
         }
 
-        HorizontalDivider()
+        TextButton(
+            onClick = { showAdvanced = !showAdvanced },
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        ) {
+            Text(if (showAdvanced) "Ocultar opções avançadas" else "Opções avançadas")
+        }
 
-        OutlinedTextField(
-            value = token,
-            onValueChange = { token = it },
-            label = { Text("Token salvo do aparelho") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            shape = RoundedCornerShape(14.dp),
-        )
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text("Conectar automaticamente", modifier = Modifier.weight(1f))
-            Switch(checked = autoConnect, onCheckedChange = { autoConnect = it })
-        }
-        val shownErr = scanError.ifBlank { error }
-        if (shownErr.isNotBlank()) {
-            Text(shownErr, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-            Button(onClick = { onConnect(serverUrl, token, autoConnect) }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
-                Text(if (conn == ConnectionState.CONNECTED) "Reconectar" else "Conectar")
+        if (showAdvanced) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text("Conectar automaticamente", modifier = Modifier.weight(1f))
+                Switch(checked = autoConnect, onCheckedChange = { autoConnect = it })
             }
-            if (conn == ConnectionState.CONNECTED || conn == ConnectionState.CONNECTING) {
-                OutlinedButton(onClick = onDisconnect, modifier = Modifier.weight(1f), shape = RoundedCornerShape(14.dp)) {
-                    Text("Desconectar")
+            if (token.isNotBlank()) {
+                OutlinedButton(
+                    onClick = { onConnect(serverUrl, token, autoConnect) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Text("Reconectar com aparelho salvo")
                 }
             }
+            OutlinedTextField(
+                value = token,
+                onValueChange = { token = it },
+                label = { Text("Token do aparelho (automático via QR/PIN)") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+            )
         }
         Spacer(Modifier.height(16.dp))
     }
