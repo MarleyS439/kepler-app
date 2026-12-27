@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -158,6 +159,7 @@ fun KeplerApp(vm: KeplerViewModel = viewModel()) {
     var showPairingSheet by remember { mutableStateOf(false) }
     var showActionsSheet by remember { mutableStateOf(false) }
     var convSearch by remember { mutableStateOf("") }
+    var pendingDeleteConv by remember { mutableStateOf<ConversationSummary?>(null) }
 
     val statusDotColor = when (conn) {
         ConnectionState.CONNECTED -> Color(0xFF22C55E)
@@ -282,7 +284,7 @@ fun KeplerApp(vm: KeplerViewModel = viewModel()) {
                                     modifier = Modifier.weight(1f),
                                 )
                                 IconButton(
-                                    onClick = { vm.deleteConversation(c.id) },
+                                    onClick = { pendingDeleteConv = c },
                                     modifier = Modifier.size(34.dp),
                                 ) {
                                     Icon(
@@ -455,6 +457,29 @@ fun KeplerApp(vm: KeplerViewModel = viewModel()) {
                 onConnectedClose = { showPairingSheet = false },
             )
         }
+    }
+
+    pendingDeleteConv?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteConv = null },
+            title = { Text("Excluir conversa?") },
+            text = { Text("Isso vai apagar \"${target.title}\" do histórico no PC. Essa ação não pode ser desfeita.") },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteConv = null }) {
+                    Text("Cancelar")
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.deleteConversation(target.id)
+                        pendingDeleteConv = null
+                    },
+                ) {
+                    Text("Excluir", color = MaterialTheme.colorScheme.error)
+                }
+            },
+        )
     }
 }
 
