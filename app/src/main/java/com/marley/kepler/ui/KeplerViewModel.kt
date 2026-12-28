@@ -28,6 +28,53 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.UUID
 
+internal class ChatStreamGate {
+    private var ignoreOrphanStream = false
+    private var awaitingHistoryReplay = false
+
+    fun onLeaveChat(wasBusy: Boolean, expectReplay: Boolean) {
+        awaitingHistoryReplay = expectReplay
+        ignoreOrphanStream = wasBusy
+    }
+
+    fun onCancelRequested() {
+        ignoreOrphanStream = true
+        awaitingHistoryReplay = false
+    }
+
+    fun onSendNewPrompt() {
+        ignoreOrphanStream = false
+        awaitingHistoryReplay = false
+    }
+
+    fun onClearReceived() {
+        if (awaitingHistoryReplay) {
+            awaitingHistoryReplay = false
+            ignoreOrphanStream = false
+        }
+    }
+
+    fun shouldDrop(ev: IncomingEvent): Boolean = when (ev) {
+        is IncomingEvent.Busy -> {
+            if (!ev.value) {
+                ignoreOrphanStream = false
+                false
+            } else {
+                ignoreOrphanStream
+            }
+        }
+        is IncomingEvent.Status,
+        is IncomingEvent.ReplyStart,
+        is IncomingEvent.TextDelta,
+        is IncomingEvent.Tool,
+        is IncomingEvent.Ask,
+        is IncomingEvent.BrowserStep,
+        -> ignoreOrphanStream
+        is IncomingEvent.Notice -> ignoreOrphanStream && ev.quiet
+        else -> false
+    }
+}
+
 class KeplerViewModel(app: Application) : AndroidViewModel(app) {
     private val settings = SettingsStore(app)
     private val socket = KeplerSocketClient()
@@ -72,6 +119,7 @@ class KeplerViewModel(app: Application) : AndroidViewModel(app) {
     val conversations: StateFlow<List<ConversationSummary>> = _conversations.asStateFlow()
 
     private var lastSpokenId: String = ""
+    private val streamGate = ChatStreamGate()
 
     init {
         viewModelScope.launch {
@@ -92,6 +140,7 @@ class KeplerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun handleEvent(ev: IncomingEvent) {
+        if (streamGate.shouldDrop(ev)) return
         when (ev) {
             is IncomingEvent.State -> {
                 _desktop.value = _desktop.value.copy(
@@ -187,8 +236,8 @@ class KeplerViewModel(app: Application) : AndroidViewModel(app) {
                 _conversations.value = ev.items
             }
             IncomingEvent.Clear -> {
-                tts.stop()
-                _chat.value = emptyList()
+                streamGate.onClearReceived()
+                resetVisibleChatState()
             }
             IncomingEvent.Unknown -> Unit
         }
@@ -283,10 +332,20 @@ class KeplerViewModel(app: Application) : AndroidViewModel(app) {
         socket.disconnect()
     }
 
+    private fun resetVisibleChatState() {
+        tts.stop()
+        lastSpokenId = ""
+        _chat.value = emptyList()
+        _pendingAsk.value = null
+        _browserStep.value = null
+        _desktop.value = _desktop.value.copy(busy = false, statusLabel = "")
+    }
+
     fun sendPrompt(rawText: String, appendLocalIfOffline: Boolean = true) {
         val text = rawText.trim()
         if (text.isEmpty()) return
         tts.stop()
+        streamGate.onSendNewPrompt()
         val sent = socket.send(OutgoingMessage(type = "message", text = text, quiet = false))
         _remoteLog.value = (listOf(RemoteDeviceLog(UUID.randomUUID().toString(), "Celular → PC", text)) + _remoteLog.value).take(30)
         if (!sent && appendLocalIfOffline) {
@@ -330,6 +389,12 @@ class KeplerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openConversation(id: String) {
+        val wasBusy = _desktop.value.busy
+        resetVisibleChatState()
+        streamGate.onLeaveChat(wasBusy = wasBusy, expectReplay = true)
+        if (wasBusy) {
+            socket.send(OutgoingMessage(type = "cancel"))
+        }
         val raw = keplerJson.encodeToString(
             OutgoingConversationAction.serializer(),
             OutgoingConversationAction(type = "open_conversation", id = id),
@@ -338,12 +403,22 @@ class KeplerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun newConversation() {
-        tts.stop()
+        val wasBusy = _desktop.value.busy
+        resetVisibleChatState()
+        streamGate.onLeaveChat(wasBusy = wasBusy, expectReplay = false)
+        if (wasBusy) {
+            socket.send(OutgoingMessage(type = "cancel"))
+        }
         socket.send(OutgoingMessage(type = "new_conversation"))
     }
 
     fun clearConversation() {
-        tts.stop()
+        val wasBusy = _desktop.value.busy
+        resetVisibleChatState()
+        streamGate.onLeaveChat(wasBusy = wasBusy, expectReplay = false)
+        if (wasBusy) {
+            socket.send(OutgoingMessage(type = "cancel"))
+        }
         socket.send(OutgoingMessage(type = "clear_conversation"))
     }
 
@@ -360,6 +435,7 @@ class KeplerViewModel(app: Application) : AndroidViewModel(app) {
     fun stopSpeaking() = tts.stop()
 
     fun cancelDesktop() {
+        streamGate.onCancelRequested()
         socket.send(OutgoingMessage(type = "cancel"))
     }
 
